@@ -290,12 +290,27 @@ def test_editor_that_cannot_start_falls_back_to_the_system_opener(monkeypatch, t
     opened = []
     monkeypatch.setenv("EDITOR", '"/no/such/editor" --wait')
     monkeypatch.delenv("VISUAL", raising=False)
-    monkeypatch.setattr(run_cmd.typer, "launch", lambda target: opened.append(target) or 0)
+    # the system opener itself is platform-specific (os.startfile on Windows,
+    # typer.launch elsewhere) — stub the seam, not one platform's mechanism
+    monkeypatch.setattr(run_cmd, "open_with_system", lambda path: opened.append(path) or True)
     monkeypatch.setattr(run_cmd.typer, "prompt", lambda *a, **k: "")
     target = tmp_path / "plan.md"
     target.write_text("p", encoding="utf-8")
     run_cmd._edit(target)
-    assert opened == [str(target)]
+    assert opened == [target]
+
+
+def test_open_with_system_uses_startfile_on_windows(monkeypatch, tmp_path) -> None:
+    """Windows review: typer.launch shells out to cmd.exe's `start`, which is not
+    a program — on Windows the opener must use os.startfile."""
+    from ai_orchestrator.cli import opener
+
+    calls = []
+    monkeypatch.setattr(opener.os, "name", "nt")
+    monkeypatch.setattr(opener.os, "startfile", lambda p: calls.append(p), raising=False)
+    monkeypatch.setattr(opener.typer, "launch", lambda p: calls.append(("launch", p)) or 0)
+    assert opener.open_with_system(tmp_path / "x.md") is True
+    assert calls == [str(tmp_path / "x.md")]
 
 
 def test_run_header_names_the_provider_of_each_stage(tmp_path, monkeypatch, fake_registry) -> None:
