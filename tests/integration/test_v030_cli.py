@@ -293,3 +293,11 @@ def test_editor_that_cannot_start_falls_back_to_the_system_opener(monkeypatch, t
     target.write_text("p", encoding="utf-8")
     run_cmd._edit(target)
     assert opened == [str(target)]
+
+
+def test_run_header_names_the_provider_of_each_stage(tmp_path, monkeypatch, fake_registry) -> None:
+    """Found live: Rich read `planner[codex]` as a style tag, so the header
+    never showed which provider runs which stage."""
+    make_project(tmp_path, monkeypatch)
+    result = runner.invoke(app, ["run", f"go [[write@coder:a.py:x]] {APPROVE}"], env=WIDE)
+    assert "planner[fake] → baseline[testrunner] (off) → coder[fake]" in result.output

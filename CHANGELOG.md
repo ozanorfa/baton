@@ -68,6 +68,11 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
 - `main` now requires a pull request explicitly (branch protection), in
   addition to the three green CI checks.
 
+### Fixed
+- The run header now shows which provider runs each stage
+  (`planner[codex] → coder[claude] …`): Rich had been reading `[codex]` as a
+  style tag and dropping it since 0.1.
+
 ## [0.2.0] — 2026-10-21
 
 ### Added

@@ -914,7 +914,7 @@ On a re-review the counts mean *what is still wrong now*: new findings plus earl
 
 ## ADR-045 — `batonai eval`
 
-**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01; live-verified** on a scratch repository (both arms ran, tests ran in both clones, the user's tree untouched).
 
 **Context.** ADR-036's protocol needs two arms per task from the same commit, run without the operator steering either, and judged blind. Done by hand it is slow enough that, two months later, it had not been done once.
 
@@ -926,7 +926,7 @@ On a re-review the counts mean *what is still wrong now*: new findings plus earl
 
 ## ADR-046 — `batonai guard`: the Reviewer as a Claude Code Stop hook
 
-**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.** Not yet exercised live in a Claude Code session.
+**Status:** Accepted · 2026-12-01 · **Implemented and live-verified 2026-12-01** (claude 2.1.333 headless `-p`, codex-cli 0.172.0): Claude wrote a `parse_price`, the hook had Codex review it, Codex found that malformed input (`"abc12xyz"`) was silently accepted as `12.0` (F1, major), the block sent Claude back, Claude fixed it and stopped; the round limit held. An interactive session uses the same Stop hook but has not been tried yet.
 
 **Context.** The cross-model catch (a Codex review finding a real bug in Claude's code) is the strongest evidence the project has; the pipeline around it is where the cost and the "relay, not team" feeling come from. If the review is the value, it should be available where people already work — inside their own Claude Code session — without a pipeline.
 
@@ -938,7 +938,7 @@ On a re-review the counts mean *what is still wrong now*: new findings plus earl
 
 ## ADR-047 — `batonai mcp`
 
-**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01; live-verified** with Claude Code 2.1.333 as the client (`--mcp-config`, `baton_review` called and answered).
 
 **Context.** Roadmap item 5 ("expose the orchestrator as an MCP server so other tools can invoke pipelines"). The session a developer is already in should be able to ask for baton's review or a pipeline run as a tool call.
 

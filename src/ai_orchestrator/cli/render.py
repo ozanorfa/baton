@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -105,10 +106,13 @@ def render_run_header(request: str, resolved, preset: str | None = None) -> None
     stages = " → ".join(
         f"{r.spec.name}[{r.provider_name}]" + ("" if r.enabled else " (off)") for r in resolved
     )
-    console.print(f"[bold]run:[/bold] {request}")
+    # `planner[codex]` is markup syntax to Rich: unescaped, every `[provider]`
+    # was swallowed as an (unknown) style tag and the header never showed who
+    # runs which stage. The request is user text — escaped for the same reason.
+    console.print(f"[bold]run:[/bold] {escape(request)}")
     if preset:
-        console.print(f"[dim]preset: {preset}[/dim]")
-    console.print(f"[dim]{stages}[/dim]")
+        console.print(f"[dim]preset: {escape(preset)}[/dim]")
+    console.print(f"[dim]{escape(stages)}[/dim]")
 
 
 class ProgressRenderer:
