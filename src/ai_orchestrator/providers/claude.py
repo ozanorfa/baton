@@ -23,7 +23,7 @@ import json
 from pathlib import Path
 
 from ai_orchestrator.core.models import AgentRequest, AgentResult, Capabilities, Health, Usage
-from ai_orchestrator.providers.base import ProviderAdapter
+from ai_orchestrator.providers.base import QUOTA_PATTERN, ProviderAdapter
 from ai_orchestrator.providers.registry import registry
 from ai_orchestrator.transport.base import Invocation, Transport, TransportResult
 
@@ -114,3 +114,21 @@ class ClaudeCodeAdapter(ProviderAdapter):
             usage=usage,
             error=text if is_error else None,
         )
+
+    def quota_exhausted(self, raw: TransportResult, result: AgentResult) -> bool:
+        """ADR-043 for claude: on a non-zero exit `parse` puts the `result`
+        string in `error`, and that string can be the model's own answer. Read
+        it only when claude itself flagged an error (`is_error`), plus stderr,
+        the transport's error, and stdout when it is not JSON at all (then it
+        is the CLI talking, not the model)."""
+        if result.success or raw.timed_out:
+            return False
+        haystack = [raw.error or "", raw.stderr[-4000:]]
+        try:
+            data = json.loads(raw.stdout)
+        except json.JSONDecodeError:
+            haystack.append(raw.stdout[-4000:])
+        else:
+            if isinstance(data, dict) and data.get("is_error"):
+                haystack.append(str(data.get("result") or ""))
+        return bool(QUOTA_PATTERN.search("\n".join(haystack)))

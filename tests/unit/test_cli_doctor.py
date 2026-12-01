@@ -37,7 +37,7 @@ def test_doctor_healthy_with_fake_commands(tmp_path: Path, monkeypatch) -> None:
     result = runner.invoke(app, ["doctor"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     assert "healthy" in result.output
-    assert "planner, reviewer" in result.output  # role bindings shown per provider
+    assert "planner, test_writer (off), reviewer" in result.output  # role bindings per provider
 
 
 def test_doctor_missing_binary_is_actionable_row_not_crash(tmp_path: Path, monkeypatch) -> None:

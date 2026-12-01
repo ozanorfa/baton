@@ -22,6 +22,9 @@ STAGE_SUCCEEDED = "stage_succeeded"
 STAGE_NO_CHANGES = "stage_no_changes"  # ADR-021: edit-stage declared a legitimate no-op
 STAGE_FAILED = "stage_failed"
 STAGE_SKIPPED = "stage_skipped"
+STAGE_REUSED = "stage_reused"  # ADR-037: the baseline is kept, never re-measured on edited code
+STAGE_FALLBACK = "stage_fallback"  # ADR-043: quota failure → retried on a fallback provider
+RUN_PAUSED = "run_paused"  # ADR-039: stopped on purpose after a stage; resumable
 RUN_FINISHED = "run_finished"
 
 

@@ -46,7 +46,7 @@ def test_with_designer_flag_enables_stage(tmp_path, fake_registry, monkeypatch) 
     run_dir = next((project / ".ai" / "runs").iterdir())
     assert (run_dir / "artifacts" / "design.md").exists()
     # contract flow: coder prompt embeds the design artifact
-    coder_prompt = (run_dir / "prompts" / "03-coder.md").read_text(encoding="utf-8")
+    coder_prompt = next((run_dir / "prompts").glob("*-coder.md")).read_text(encoding="utf-8")
     assert (run_dir / "artifacts" / "design.md").read_text(encoding="utf-8").strip() in coder_prompt
 
 

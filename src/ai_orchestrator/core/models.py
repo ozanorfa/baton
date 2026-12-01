@@ -27,6 +27,9 @@ class RunStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    # ADR-039: stopped on purpose after a stage (`--pause-after`), so a human can
+    # read or edit that stage's artifact; `batonai resume` continues it.
+    PAUSED = "paused"
 
 
 class StageSpec(BaseModel):
@@ -101,6 +104,9 @@ class StageResult(BaseModel):
     session_id: str | None = None
     usage: Usage | None = None
     error: str | None = None
+    # ADR-043: the provider this stage was meant to run on, when a quota
+    # failure moved it to `provider` — so the record says what really happened.
+    fallback_from: str | None = None
 
     @property
     def duration_s(self) -> float | None:
@@ -118,6 +124,15 @@ class RunState(BaseModel):
     created_at: datetime = Field(default_factory=utcnow)
     status: RunStatus = RunStatus.RUNNING
     stages: list[StageResult] = Field(default_factory=list)
+    # ADR-039: how the run was started, so `resume`/`revise` rebuild the same
+    # pipeline without the user re-typing flags. None on runs made before 0.3.0.
+    preset: str | None = None
+    enabled_stages: list[str] | None = None
+    # ADR-023/039: started with the fix-loop on, and how many fix passes it has
+    # had — so a paused or failed run resumed later still gets its one pass,
+    # and never a second.
+    fix_loop: bool = False
+    fix_passes: int = 0
 
     def stage(self, name: str) -> StageResult:
         for s in self.stages:

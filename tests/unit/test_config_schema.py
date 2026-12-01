@@ -15,8 +15,10 @@ def load_defaults() -> dict:
 def test_defaults_yaml_is_valid() -> None:
     config = AppConfig.model_validate(load_defaults())
     assert config.pipeline.stages == [
-        "planner", "designer", "coder", "tester", "reviewer", "publisher"
+        "planner", "designer", "baseline", "coder", "tester", "reviewer", "publisher"
     ]
+    assert set(config.pipeline.presets) == {"quick", "tdd"}  # ADR-040
+    assert config.roles["test_writer"].enabled is False  # only the tdd preset turns it on
     assert config.roles["coder"].provider == "claude"
     assert config.roles["designer"].enabled is False
     assert config.roles["publisher"].enabled is False  # opt-in (ADR-014)
@@ -54,3 +56,41 @@ def test_unknown_keys_warn() -> None:
         found = warn_unknown_keys(config, "test.yaml")
     assert sorted(found) == ["pipeline.paralellism", "telemetry"]
     assert len(record) == 1
+
+
+# -- 0.3: fallbacks, presets, pause (ADR-039/040/043) --------------------------------
+
+
+def test_unknown_fallback_provider_fails() -> None:
+    data = load_defaults()
+    data["roles"]["coder"]["fallback"] = ["codex", "ghost"]
+    with pytest.raises(ValidationError, match="unknown fallback provider 'ghost'"):
+        AppConfig.model_validate(data)
+
+
+def test_preset_naming_an_unknown_stage_fails() -> None:
+    data = load_defaults()
+    data["pipeline"]["presets"]["mine"] = {"stages": ["planner", "auditor"]}
+    with pytest.raises(ValidationError, match="preset 'mine' names stage 'auditor'"):
+        AppConfig.model_validate(data)
+
+
+def test_preset_enabling_a_stage_it_does_not_run_fails() -> None:
+    data = load_defaults()
+    data["pipeline"]["presets"]["mine"] = {"stages": ["coder"], "enable": ["tester"]}
+    with pytest.raises(ValidationError, match="enables 'tester', which is not one of its stages"):
+        AppConfig.model_validate(data)
+
+
+def test_pause_after_must_name_a_role() -> None:
+    data = load_defaults()
+    data["pipeline"]["pause_after"] = "lunch"
+    with pytest.raises(ValidationError, match="pause_after names 'lunch'"):
+        AppConfig.model_validate(data)
+
+
+def test_guard_rounds_are_bounded() -> None:
+    data = load_defaults()
+    data["guard"] = {"max_rounds": 50}
+    with pytest.raises(ValidationError, match="max_rounds"):
+        AppConfig.model_validate(data)

@@ -27,9 +27,21 @@ CONTRACTS: dict[str, RoleContract] = {
         role="designer", inputs=("plan.md",), output="design.md",
         allow_edits=False, template="designer.md",
     ),
+    # ADR-037: test-first mode. Writes the failing tests the coder must make
+    # pass — tests only, never the implementation (enforced by its prompt).
+    "test_writer": RoleContract(
+        role="test_writer", inputs=("plan.md", "design.md"), output="tests.md",
+        allow_edits=True, template="test_writer.md",
+    ),
+    # ADR-037: the project's tests run BEFORE the coder, so a suite that was
+    # already red is never blamed on the change. Zero-LLM (testrunner).
+    "baseline": RoleContract(
+        role="baseline", inputs=(), output="test_baseline.md",
+        allow_edits=False, template="tester.md",
+    ),
     "coder": RoleContract(
-        role="coder", inputs=("plan.md", "design.md"), output="changes.md",
-        allow_edits=True, template="coder.md",
+        role="coder", inputs=("plan.md", "design.md", "tests.md", "test_baseline.md"),
+        output="changes.md", allow_edits=True, template="coder.md",
     ),
     "tester": RoleContract(
         role="tester", inputs=("plan.md", "changes.md"), output="test_report.md",
@@ -37,7 +49,10 @@ CONTRACTS: dict[str, RoleContract] = {
     ),
     "reviewer": RoleContract(
         role="reviewer",
-        inputs=("plan.md", "changes.md", "diff.patch", "test_report.md"),
+        inputs=(
+            "plan.md", "tests.md", "changes.md", "diff.patch", "drift.md",
+            "test_baseline.md", "test_report.md", "previous_review.md",
+        ),
         output="review.md", allow_edits=False, template="reviewer.md",
     ),
     "publisher": RoleContract(

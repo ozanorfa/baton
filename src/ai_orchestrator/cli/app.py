@@ -8,6 +8,7 @@ before so scripts and CI are unaffected.
 """
 
 import contextlib
+import signal
 import sys
 import warnings
 
@@ -18,8 +19,13 @@ from ai_orchestrator.cli import wizard
 from ai_orchestrator.cli.commands.ask import ask
 from ai_orchestrator.cli.commands.config_cmd import config_app
 from ai_orchestrator.cli.commands.doctor import doctor
+from ai_orchestrator.cli.commands.eval_cmd import eval_app
+from ai_orchestrator.cli.commands.guard import guard_app
 from ai_orchestrator.cli.commands.health import health
 from ai_orchestrator.cli.commands.init import init
+from ai_orchestrator.cli.commands.learn import learn
+from ai_orchestrator.cli.commands.mcp_cmd import mcp
+from ai_orchestrator.cli.commands.presets import presets
 from ai_orchestrator.cli.commands.publish import publish
 from ai_orchestrator.cli.commands.resume import resume
 from ai_orchestrator.cli.commands.review import review
@@ -27,6 +33,7 @@ from ai_orchestrator.cli.commands.revise import revise
 from ai_orchestrator.cli.commands.run import run
 from ai_orchestrator.cli.commands.runs import runs_app
 from ai_orchestrator.cli.commands.setup import setup
+from ai_orchestrator.cli.commands.usage import usage
 
 app = typer.Typer(
     name="batonai",
@@ -47,6 +54,12 @@ app.command()(resume)
 app.command()(revise)
 app.command()(review)
 app.command()(publish)
+app.command()(presets)
+app.command()(learn)
+app.command()(usage)
+app.command()(mcp)
+app.add_typer(guard_app, name="guard")
+app.add_typer(eval_app, name="eval")
 
 
 
@@ -111,22 +124,48 @@ def _show_warning(message, category, filename, lineno, file=None, line=None) -> 
 
 
 def _utf8_console() -> None:
-    """Make stdout/stderr UTF-8 when they are not already (ADR-035).
+    """Make stdin/stdout/stderr UTF-8 when they are not already (ADR-035).
 
     On Windows a redirected or piped stream defaults to the legacy code page,
     and the first `✓` or `→` baton prints would raise UnicodeEncodeError. An
     interactive console is already Unicode-capable; this only touches streams
     that would otherwise fail. errors="replace" so output never aborts.
     """
-    for stream in (sys.stdout, sys.stderr):
+    # stdin too: the guard hook and the MCP server read UTF-8 JSON from a pipe
+    # (Claude Code, MCP clients), which Windows would otherwise decode with the
+    # ANSI code page — a `C:\projeler\özel\…` cwd would arrive garbled (ADR-046/047).
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         enc = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
         if enc != "utf8" and hasattr(stream, "reconfigure"):
             with contextlib.suppress(Exception):
                 stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _terminate_like_ctrl_c(signum, frame) -> None:
+    """SIGTERM/SIGHUP → the Ctrl-C path.
+
+    `timeout`, a CI job's cancel button, an IDE's stop button and a closed
+    terminal all send these, and Python's default is to die on the spot: the
+    provider CLIs (started in their own session, ADR-034) kept running and
+    editing files, and run.json kept saying "running". Raising KeyboardInterrupt
+    reuses the one cleanup path that already exists — the transport kills the
+    provider tree, the engine records the stage FAILED, the CLI prints how to
+    resume. Found live: two dozen runs left "running" by `timeout`.
+    """
+    raise KeyboardInterrupt
+
+
+def _install_signal_handlers() -> None:
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)  # SIGHUP does not exist on Windows
+        if sig is not None:
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                signal.signal(sig, _terminate_like_ctrl_c)
+
+
 def main() -> None:
     _utf8_console()
+    _install_signal_handlers()
     warnings.showwarning = _show_warning
     sys.argv = rewrite_argv(sys.argv)
     app()

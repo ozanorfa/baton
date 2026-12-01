@@ -134,7 +134,7 @@ def test_uninitialized_project_offers_setup_before_asking(
     assert "Set up baton in this folder?" in result.output
     assert calls == [dict(
         request=REQ, with_designer=False, with_tester=False,
-        with_publisher=False, fix_loop=False, health=False,
+        with_publisher=False, fix_loop=False, health=False, preset=None, pause_after=None,
     )], "the request reaches `run` unchanged"
     assert (project / ".ai" / "config.yaml").is_file()
     assert (project / ".ai" / "project.md").is_file()

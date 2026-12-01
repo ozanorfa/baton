@@ -73,7 +73,8 @@ def test_fix_loop_fires_exactly_once_on_needs_work(project, fake_registry) -> No
     coder_prompt = (project / ".ai" / "runs" / run_id / "prompts" / "02-coder.md").read_text(
         encoding="utf-8"
     )
-    assert "Address them, then stop" in coder_prompt
+    assert "Address each finding by its ID" in coder_prompt
+    assert "Disputed findings" in coder_prompt  # ADR-041: the coder may push back
     assert len(list((project / ".ai" / "runs").iterdir())) == 1  # same run — revise reuses it
 
 

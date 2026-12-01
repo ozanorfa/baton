@@ -84,3 +84,22 @@ def test_model_flag_from_config() -> None:
     pinned = ClaudeCodeAdapter(command="claude", model="opus")
     inv = pinned.build_invocation(request())
     assert inv.argv[inv.argv.index("--model") + 1] == "opus"
+
+
+# -- ADR-043: what counts as "out of quota" for claude ---------------------------------
+
+
+def test_quota_classification_reads_errors_never_the_models_answer() -> None:
+    import json
+
+    def classify(stdout: str, stderr: str = "") -> bool:
+        transport_result = TransportResult(exit_code=1, stdout=stdout, stderr=stderr,
+                                           duration_s=1.0)
+        return adapter.quota_exhausted(transport_result, adapter.parse(transport_result))
+
+    answer = json.dumps({"is_error": False, "result": "I added a rate limit returning 429."})
+    assert not classify(answer)  # a failed run whose *answer* talks about rate limits
+    limit = json.dumps({"is_error": True, "result": "Claude AI usage limit reached|1764600000"})
+    assert classify(limit)
+    assert classify("Claude AI usage limit reached")  # not JSON: the CLI itself speaking
+    assert classify("{}", stderr="Error: 429 Too Many Requests")

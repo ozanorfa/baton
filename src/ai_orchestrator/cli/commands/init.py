@@ -74,13 +74,16 @@ STARTER_CONFIG = """\
 # The built-in stage order; trim it per project, e.g. a plan+code-only pipeline:
 # pipeline:
 #   stages: [planner, coder]
-# (default: [planner, designer, coder, tester, reviewer, publisher] — designer,
-#  tester and publisher are optional and off unless enabled below or per run)
+# (default: [planner, designer, baseline, coder, tester, reviewer, publisher] —
+#  designer, tester and publisher are optional and off unless enabled below or per
+#  run; baseline runs the tests BEFORE the coder whenever the tester runs)
+# Named shapes for one run: `batonai presets`, then `batonai run --preset quick "…"`.
 
 roles:
   planner: {provider: codex}
   designer: {provider: antigravity, enabled: false} # enable per-run with --with-designer
-  coder: {provider: claude}
+  test_writer: {provider: codex, enabled: false}    # test-first mode: --preset tdd
+  coder: {provider: claude}                         # add fallback: [codex] to survive a quota limit
   tester: {provider: testrunner, enabled: false}    # zero-LLM; --with-tester
   reviewer: {provider: codex}
   publisher: {provider: opencode, enabled: false}   # drafts only; --with-publisher

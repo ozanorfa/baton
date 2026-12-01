@@ -35,16 +35,17 @@ Zorunlu iki satırda `✓ healthy` yazmalı; biri yazmıyorsa devam etmeden önc
 ## 3. Kurulum
 
 ```bash
-uv tool install batonai      # veya: pipx install batonai
+uv tool install git+https://github.com/ozanorfa/baton      # veya: pipx install git+https://github.com/ozanorfa/baton
 ```
+
+(batonai henüz PyPI'da değil, bu yüzden yukarıdaki gibi doğrudan GitHub'dan kur; yayınlandığında `uv tool install batonai` aynı işi görecek. Belirli bir sürüm için: `uv tool install git+https://github.com/ozanorfa/baton@v0.2.0`.)
 
 Bu, `batonai` komutunu **her klasörden** çalıştırabileceğin şekilde kurar. Önce [uv](https://docs.astral.sh/uv/) ya da [pipx](https://pipx.pypa.io/) gerekir — ikisi de Python araçlarını kendi yalıtılmış ortamlarına kurar, sistem Python'una dokunmaz. Sonrası için: güncellemek `uv tool upgrade batonai`, kaldırmak `uv tool uninstall batonai`.
 
 **Windows'ta:** Python 3.12+ ve `uv`'yi (ya da `pipx`'i) normal yoldan kur; aynı komut PowerShell veya Windows Terminal'de çalışır, WSL gerekmez. Kullanıcı düzeyi config dosyan `%APPDATA%\batonai\config.yaml` konumundadır. Baton'un kendi yaptığı her şey CI'da Windows üzerinde test ediliyor; sağlayıcı CLI'ları ise üreticilerin kendi programları, bu yüzden önce `batonai doctor` çalıştır. Varsayılan pipeline'daki Claude Code ve Codex, prompt'u stdin üzerinden gönderdiği için güvenli tercihlerdir. İsteğe bağlı Designer (`agy`) ve Publisher (`opencode`) prompt'u komut satırı argümanı olarak geçirir; Windows'ta bu `cmd.exe` tırnaklama kurallarından geçer ve orada denenmedi — `%`, `^` veya `"` içeren bir prompt tuhaf davranırsa sebebi budur.
 
-En yeni, henüz yayınlanmamış kodu mu istiyorsun, ya da baton'un kendisi üzerinde mi çalışacaksın?
+Baton'un kendisi üzerinde mi çalışacaksın?
 ```bash
-uv tool install git+https://github.com/ozanorfa/baton          # en güncel main
 git clone https://github.com/ozanorfa/baton && cd baton && uv tool install --editable .   # geliştirme
 ```
 
@@ -159,6 +160,15 @@ Opsiyonel Yayıncı aşaması (ve `batonai ask --role publisher`), bu sığ "dif
 | `batonai revise "<düzeltme>"` | **Son** çalıştırma üzerinde sıfırdan başlamadan iterasyon yapar — Coder kendi oturumunu sürdürüp düzeltmeni uygular, sonra Reviewer tekrar bakar (bkz. §8.1) |
 | `batonai review` | Mevcut (commit'lenmemiş) değişikliklerini ikinci bir görüş için Reviewer'a gönderir — pipeline yok, hiçbir şeyi değiştirmez. `-m "şuna odaklan"` ile yönlendir |
 | `batonai publish` | Taslak commit mesajını gösterir (git yok). `--commit` ile commit'ler, `--push` ile commit + push yapar — git'e dokunan tek komut, o da yalnızca sen isteyince (bkz. §8.1) |
+| `batonai --preset quick "<istek>"` | Adlandırılmış bir pipeline şekli çalıştırır: `quick` planlamayı atlar (kod → review), `tdd` önce başarısız testleri yazar. `batonai presets` hepsini listeler (§8.2) |
+| `batonai --pause-after planner "<istek>"` | Plandan sonra durur; planı okuyup düzenleyebilir, sonra devam ettirebilirsin (§8.2) |
+| `batonai guard install` | Reviewer'ı bir Claude Code hook'u yapar: Claude Code'da bitirdiğin her tur, ikinci bir modelin incelemesinden geçer (§8.3) |
+| `batonai eval run "<istek>"` | Pipeline, *senin kodunda* tek oturumdan daha iyi mi? İkisini aynı commit üzerinde çalıştırır, sen kör olarak değerlendirirsin (§8.4) |
+| `batonai runs judge` | Son review'daki her bulgunun gerçek olup olmadığını işaretle — Reviewer'ın maliyetini hak edip etmediğini söyleyen sayı |
+| `batonai learn` | Bir review'dan bir kural sakla ("girdiyi sınırda doğrula"); bundan sonra her aşama onu okur |
+| `batonai usage` | Her kota havuzunun (Claude, Codex, …) son 5 saat / 24 saat / 7 günde ne harcadığı — tüm projeler genelinde |
+| `batonai runs show <id> --html` | Bir çalıştırmayı tek bir HTML sayfası olarak verir — plan, diff, review, testler, maliyet — paylaşmak veya eklemek için |
+| `batonai mcp` | Baton'u MCP araçları olarak sunar; Claude Code veya Codex onu çağırabilir (§8.5) |
 
 ## 8.1 "Düzelt, sonra gönder" akışı
 
@@ -175,6 +185,48 @@ batonai publish --push                   # 4. beğendin mi? her şeyi commit'le 
 `batonai revise` **son** çalıştırmayı sürdürür: planı korur ve Coder'dan yeniden koşar; Coder kendi oturumunu sürdürüp düzeltmeni bir sonraki tur gibi ele alır — sonra Reviewer tekrar bakar. İstediğin kadar tekrarla. Memnun kaldığında `batonai publish` commit mesajını taslaklar ve — yalnızca `--commit`/`--push` ile ve sen onayladıktan sonra — gerçekten commit'ler (`git add -A`) ve push'lar.
 
 **O ilk düzeltmenin otomatik olmasını mı istersin?** Çalıştırmaya `--fix-loop` ekle: Reviewer'ın kararı `NEEDS WORK` (bloklayan bir sorun) dönerse, araç **bir** otomatik düzeltme turu atar — `batonai revise`'ın elle yaptığı "Coder'ı bulgularla yeniden koştur"un aynısı — sonra durur. Varsayılan kapalı (o ekstra tur kota harcar); çalıştırma başına `batonai --fix-loop "..."` ile ya da proje başına `.ai/config.yaml`'de `pipeline: {fix_loop: true}` ile aç.
+
+## 8.2 Bir çalıştırmayı şekillendirmek: preset'ler, duraklatma, önce ve sonra testler
+
+- **Preset'ler** tek bir çalıştırmanın aşamalarını seçer. `batonai --preset quick "flag'in adını değiştir"` Planner'ı atlar — kod, sonra review — planlanmaya değmeyecek kadar küçük değişiklikler için. `batonai --preset tdd "şifre gücü göstergesi ekle"` test-önce çalışır: bir *test yazarı* (Codex) planın kabul kriterlerini başarısız testlere çevirir, projenin testleri çalışıp gerçekten başarısız olduklarını kanıtlar, Coder (Claude) testleri zayıflatmadan geçirir, testler tekrar çalışır ve Reviewer hepsini kontrol eder. Kendi preset'lerini `.ai/config.yaml`'de `pipeline.presets` altına ekle; `batonai presets` neler olduğunu gösterir.
+- **Plandan sonra dur.** `batonai --pause-after planner "<istek>"` plan yazılınca durur. Terminaldeysen hemen sorar — `e` planı editöründe açar (`$EDITOR`), `c` devam eder, `s` durur; aksi halde hazır olduğunda `batonai resume <run-id>` çalıştır. O anda plan dosyasında ne yazıyorsa Coder'a giden plan odur.
+- **Önce ve sonra testler.** `--with-tester` ile testlerin artık iki kez çalışır: Coder'dan *önce* (baseline) ve sonra. Reviewer iki raporu karşılaştırır; böylece zaten var olan bir hata değişikliğe yüklenmez — ama sonrasında kırmızı kalan bir test takımı, isteğin kendisi sebep olsa bile, her zaman bloklayan bir bulgu olarak raporlanır. Özet ne olduğunu söyler: `tests: ✗ failing before → ✓ passing after`.
+- **Plan ile değişenin karşılaştırması.** Coder'dan sonra Reviewer kısa bir `drift.md` alır: planda adı geçip hiç dokunulmamış dosyalar ve planda olmadan değişen dosyalar. Bir işaret, hüküm değil.
+- **İtiraz etmek serbest.** Bulgular numaralanır (`F1 · blocker · …`). Bir düzeltme turunda Coder bir bulguya körü körüne uymak yerine ID'siyle *itiraz edebilir*; yeniden review her biri için karar verir: düzeltildi, hâlâ açık, itiraz kabul, itiraz red.
+- **Kota bittiğinde.** Bir role `fallback: [codex]` ekle (`roles: {coder: {provider: claude, fallback: [codex]}}`): Claude çalışmanın ortasında kullanım limitine takılırsa o aşama çalıştırmayı düşürmek yerine Codex'e geçer. Yalnızca kota/rate-limit hataları tetikler.
+- **Resume hatırlar.** `batonai resume` ve `batonai revise` çalıştırmayı başladığı haliyle — preset'i ve isteğe bağlı aşamalarıyla — yeniden kurar; bayrakları tekrar yazmana gerek yok.
+
+## 8.3 Guard: her Claude Code turuna ikinci bir görüş
+
+Çoğunlukla doğrudan Claude Code'da çalışıyorsan, baton'un en güçlü özelliği için — az önce yazılanı *farklı* bir modelin incelemesi — pipeline'a ihtiyacın yok:
+
+```bash
+cd projen
+batonai guard install        # .claude/settings.local.json'a (kişisel) bir Stop hook ekler
+claude                       # her zamanki gibi çalış
+```
+
+Claude Code klasörü hook kuruluyken ilk açtığında, klasöre güvenip güvenmediğini sorabilir ve klasörün *komut çalıştırabilen hook'lar tanımladığını* söyleyerek uyarır — o hook guard'ın kendisidir. Oradaki seçili varsayılan **No, exit**'tir; **Yes, I trust this folder**'ı seç. İnceleme sürerken Claude Code *running Stop hook* gösterir; karar `Stop says: baton guard: …` ile başlayan bir satır olarak görünür.
+
+Claude commit'lenmemiş değişikliklerle bir turu her bitirdiğinde guard diff'i Reviewer'ına (varsayılan Codex) gönderir. Karar **NEEDS WORK** ise Claude bulguları alır ve devam eder — onları düzeltmesi ya da bir bulgunun neden yanlış olduğunu açıkça söylemesi istenir. Diğer her durumda Claude durur, tek satırlık bir notla. Guard, Claude'u istek başına en fazla `guard.max_rounds` kez (varsayılan 1) geri gönderir, aynı diff'i asla iki kez incelemez ve baton tarafında bir şey başarısız olursa oturumun durmasına izin verir. `batonai guard status` en son ne dediğini gösterir; review'lar `.ai/guard/reviews/` altında saklanır. `--shared` tüm ekip için kurar (`.claude/settings.json`); `batonai guard uninstall` kaldırır.
+
+## 8.4 Kendi kodunda ölçmek
+
+Tüm fikir — bir pipeline'daki iki model, tek başına bir modelden iyidir — bir iddiadır. `batonai eval` bunu projende tek komutla test etmeni sağlar:
+
+```bash
+batonai eval run --setup "npm ci" "kalıcı bir karanlık mod anahtarı ekle"
+```
+
+Son commit'ini iki kez klonlar (çalışma ağacına asla dokunmaz), isteği bir klonda **tek** bir Claude oturumuna, diğerinde **baton** pipeline'ına verir, ikisinde de testlerini çalıştırır, sonra iki diff'i **X** ve **Y** olarak gösterir — hangisinin hangisi olduğunu bilmeden hangisini commit'leyeceğine karar verirsin. `--review-single`, tek oturumun diff'ini de Reviewer'a sorar: ikinci bir model, tek oturumun gönderdiği bir şeyi yakalar mıydı? `batonai eval list`, [EVALUATION.md](EVALUATION.md) için sonuç tablosunu basar. Sıradan bir çalıştırmadan sonra `batonai runs judge` Reviewer'ın hangi bulgularının gerçek olduğunu kaydeder — `batonai learn` de hatırlamaya değer olanları proje kuralı olarak saklar.
+
+## 8.5 Baton'u Claude Code veya Codex'ten çağırmak (MCP)
+
+```bash
+claude mcp add baton -- batonai mcp
+```
+
+Sonra Claude Code içinde: *"değişikliklerime ikinci bir görüş için baton_review kullan"* ya da *"… için quick preset'iyle baton_run çalıştır"*. Araçlar: `baton_review`, `baton_run`, `baton_runs`, `baton_show_run`, `baton_usage`. Stdio sunucusu başlatabilen her MCP istemcisi aynı şekilde çalışır (`command: batonai`, `args: ["mcp"]`).
 
 ## 9. Bu aracın asla yapmayacağı şeyler (bunu bir kez oku, yeter)
 

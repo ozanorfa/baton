@@ -77,8 +77,9 @@ def test_runs_export_markdown_and_json(tmp_path, fake_registry, monkeypatch) -> 
     md = runner.invoke(app, ["runs", "export"], env={"COLUMNS": "300"})
     assert md.exit_code == 0, md.output
     header, sep, row = [ln for ln in md.output.splitlines() if ln.startswith("|")][:3]
-    assert "findings (blocker / major / minor)" in header
-    assert "| APPROVE WITH NOTES | 0 / 0 / 1 | 1 | +1/-0 |" in row
+    assert "findings raised (blocker / major / minor)" in header
+    # columns: verdict | findings | real (not judged yet) | tests (no tester) | files | +/-
+    assert "| APPROVE WITH NOTES | 0 / 0 / 1 | — | — | 1 | +1/-0 |" in row
 
     js = runner.invoke(app, ["runs", "export", "--format", "json"])
     assert js.exit_code == 0, js.output

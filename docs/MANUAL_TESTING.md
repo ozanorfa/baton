@@ -501,3 +501,71 @@ Without the setting, the same summary must say it could not run anything (the Co
 **Live — Ctrl-C during a stage:** start any run, press Ctrl-C while the Coder spinner is up. Expect the summary table with the Coder row ✗, the line "interrupted — the run above was stopped mid-stage…", exit code 130 (`echo $?`), and `ps aux | grep -c "[c]laude"` → `0` (the whole provider tree is gone). `batonai runs list` shows the run as `failed`, not `unfinished`.
 
 **Live — `publish` does not reuse a stale draft:** after a run with `--with-publisher`, edit any file, then `batonai publish`. Expect "the draft from run … describes a different diff than the working tree now holds — drafting afresh." and a new message.
+
+## 0.3 — free checks for everything below (no AI access)
+
+```bash
+uv run pytest tests/unit/test_engine_v030.py tests/unit/test_drift.py tests/unit/test_findings.py \
+  tests/unit/test_ledger.py tests/unit/test_lessons.py tests/unit/test_html_report.py \
+  tests/unit/test_mcp_server.py tests/integration/test_v030_cli.py tests/integration/test_guard.py \
+  tests/integration/test_eval.py tests/integration/test_mcp_e2e.py -q
+```
+Covers: pause → edit plan → resume uses the edit; quota fallback moves a stage and nothing else does; drift.md; previous_review.md on revise; session chains per (provider, access); baseline before the coder only when the tester runs; the tdd preset and `resume` remembering it; `runs judge`/`export`/`--html`; `learn` reaching every prompt; `usage`; the guard's block → round limit → silent on an unchanged diff → never inside a baton-launched process → pure-JSON stdout; eval's two isolated clones and blind judging; the MCP server over real stdio.
+
+## Tests before and after the Coder (ADR-037) — and test-first
+
+**Live, zero extra tokens:** on a project whose suite is *already* red, `batonai --with-tester "<a small unrelated change>"`. Expect the summary line `tests: ✗ failing before → ✗ failing after` and a Reviewer that does **not** block on the pre-existing failure once it has compared the two outputs. Then break a test on purpose (`batonai revise "…, do not touch the tests"`): the Reviewer must return NEEDS WORK with a blocker saying the request and the tests disagree.
+
+**Live — test-first (Codex writes tests, Claude implements):**
+```bash
+batonai --preset tdd "add a slugify(text) helper with unicode support"
+cat .ai/runs/<run-id>/artifacts/tests.md            # what the test writer wrote
+grep Result .ai/runs/<run-id>/artifacts/test_baseline.md   # expect FAILED (red)
+grep Result .ai/runs/<run-id>/artifacts/test_report.md     # expect PASSED (green)
+```
+
+## Pause after the plan (ADR-039) and presets (ADR-040)
+
+```bash
+batonai --pause-after planner "add rate limiting to the login endpoint"
+#   in a terminal: e → edit the plan in $EDITOR, c → continue
+batonai presets
+batonai --preset quick "rename getUser to fetchUser"   # no planner stage in the summary
+```
+Piped (`| cat`), the paused run prints `⏸ run paused after 'planner'` and the `batonai resume <id>` line, exit 0.
+
+## Findings, judgement, lessons (ADR-041/042)
+
+After any run with a review: `batonai runs judge` (y/n per finding), then `batonai runs export` — the `real` column reads `1/2`-style. `batonai learn` offers the findings you judged real; keep one, reword it, then check the next run's prompts: `grep -l "Lessons from past reviews" .ai/runs/<new-run>/prompts/*`. With `--fix-loop`, a NEEDS WORK run's second `review.md` should open its findings with **Previous findings** (fixed / still open / dispute …).
+
+## Quota fallback (ADR-043)
+
+`roles: {coder: {provider: claude, fallback: [codex]}}` in `.ai/config.yaml`. Hard to trigger on purpose; to see the wiring, point `providers.claude.command` at a script that prints `Claude AI usage limit reached` to stderr and exits 1 — expect `⇢ coder: claude is out of quota — retrying on codex`, and `logs/NN-coder.codex.stdout` beside the first attempt's log.
+
+## Usage ledger (ADR-044)
+
+`batonai usage` after a couple of runs in different projects; `--here` for this one, `--format json` for scripts. The file is `~/.config/batonai/usage.jsonl` (`%APPDATA%\batonai\` on Windows).
+
+## eval (ADR-045)
+
+```bash
+batonai eval run --setup "uv sync" --review-single "<a real task from EVALUATION.md>"
+batonai eval list          # paste into docs/EVALUATION.md
+```
+While it runs, `git status` in your project must stay unchanged. Expect two arms, tests in both, then X/Y with "view x · view y · judge".
+
+## guard (ADR-046) — live in Claude Code
+
+```bash
+batonai guard install && cat .claude/settings.local.json
+claude   # ask for a change that is subtly wrong, e.g. "parse the date with no timezone handling"
+```
+When Claude finishes, the turn should pause for the review (a spinner in Claude Code's hook UI), and on NEEDS WORK Claude continues with the findings. Ask a follow-up that leaves the diff unchanged: no second review. `batonai guard status` shows the last verdict; `batonai guard uninstall` restores the file.
+
+## MCP server (ADR-047)
+
+```bash
+claude mcp add baton -- batonai mcp
+claude   # "use baton_review to get a second opinion on my uncommitted changes"
+```
+Or by hand: `printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | batonai mcp` prints one JSON line with five tools.

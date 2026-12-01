@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -51,7 +52,9 @@ def render_config(loaded: LoadedConfig) -> None:
 
 
 def render_error(message: str) -> None:
-    error_console.print(message)
+    # Error text quotes user input and provider output; `[/…]` in it is Rich
+    # markup syntax and would raise MarkupError (or vanish) unescaped.
+    error_console.print(escape(message))
 
 
 COST_NOTE = (
@@ -101,12 +104,17 @@ def render_publish_plan(changed: list[str], will_push: bool) -> None:
     )
 
 
-def render_run_header(request: str, resolved) -> None:
+def render_run_header(request: str, resolved, preset: str | None = None) -> None:
     stages = " → ".join(
         f"{r.spec.name}[{r.provider_name}]" + ("" if r.enabled else " (off)") for r in resolved
     )
-    console.print(f"[bold]run:[/bold] {request}")
-    console.print(f"[dim]{stages}[/dim]")
+    # `planner[codex]` is markup syntax to Rich: unescaped, every `[provider]`
+    # was swallowed as an (unknown) style tag and the header never showed who
+    # runs which stage. The request is user text — escaped for the same reason.
+    console.print(f"[bold]run:[/bold] {escape(request)}")
+    if preset:
+        console.print(f"[dim]preset: {escape(preset)}[/dim]")
+    console.print(f"[dim]{escape(stages)}[/dim]")
 
 
 class ProgressRenderer:
@@ -139,13 +147,29 @@ class ProgressRenderer:
             duration = record.get("duration_s")
             suffix = f" in {duration:.0f}s" if isinstance(duration, int | float) else ""
             console.print(f"  [green]✓ {stage}[/green] → {record.get('artifact')}{suffix}")
+        elif event == "stage_reused":
+            self._stop_spinner()
+            console.print(
+                f"  [dim]○ {stage} kept from before the change ({record.get('artifact')})[/dim]"
+            )
         elif event == "stage_skipped":
             self._stop_spinner()
             console.print(f"  [dim]○ {stage} skipped ({record.get('reason')})[/dim]")
         elif event == "stage_failed":
             self._stop_spinner()
             console.print(f"  [red]✗ {stage} FAILED[/red]")
-        elif event == "run_finished":
+        elif event == "stage_fallback":
+            # ADR-043: say it out loud — the stage is now on a different model.
+            self._stop_spinner()
+            console.print(
+                f"  [yellow]⇢ {stage}: {record.get('from_provider')} is out of quota — "
+                f"retrying on {record.get('to_provider')}[/yellow]"
+            )
+            self._status = console.status(
+                f"[bold]{stage}[/bold] ({record.get('to_provider')}) working…", spinner="dots"
+            )
+            self._status.start()
+        elif event in ("run_finished", "run_paused"):
             self._stop_spinner()
 
 
@@ -178,9 +202,12 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             StageStatus.PENDING: "[dim]· pending[/dim]",
             StageStatus.RUNNING: "[yellow]… running[/yellow]",
         }.get(stage.status, str(stage.status))
+        provider = stage.provider or "—"
+        if stage.fallback_from:
+            provider += f" [dim](fallback from {stage.fallback_from})[/dim]"
         table.add_row(
             stage.name,
-            stage.provider or "—",
+            provider,
             _format_duration(stage.duration_s),
             _tokens_cell(stage),
             style,
@@ -194,7 +221,11 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
                 f"tokens {report.total_input_tokens:,}/{report.total_output_tokens or 0:,}"
             )
         if report.total_cost_usd is not None:
-            totals.append(f"measured cost ${report.total_cost_usd:.2f}*")
+            excluded = (
+                f" (excl. {', '.join(report.cost_unreported)}: tokens only, no $ reported)"
+                if report.cost_unreported else ""
+            )
+            totals.append(f"measured cost ${report.total_cost_usd:.2f}*{excluded}")
         if totals:
             console.print("totals: " + " · ".join(totals), style="dim")
         if report.total_cost_usd is not None:
@@ -205,8 +236,9 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             (i, s) for i, s in enumerate(state.stages, start=1)
             if s.status is StageStatus.FAILED
         )
-        error_console.print(f"\nstage {failed.name!r} failed: {failed.error}")
-        stderr_file = run_dir / "logs" / f"{failed_idx:02d}-{failed.name}.stderr"
+        error_console.print(f"\nstage {failed.name!r} failed: {escape(failed.error or '')}")
+        suffix = f".{failed.provider}" if failed.fallback_from else ""  # ADR-043
+        stderr_file = run_dir / "logs" / f"{failed_idx:02d}-{failed.name}{suffix}.stderr"
         if stderr_file.is_file() and stderr_file.read_text(encoding="utf-8").strip():
             console.print(f"raw stderr:  {stderr_file}")
         console.print(f"run detail:  {run_dir}")
@@ -214,6 +246,16 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             f"next steps:  [bold]batonai resume {state.run_id}[/bold] "
             "(retry from the failed stage) · [bold]batonai doctor[/bold] (provider health)"
         )
+    elif state.status is RunStatus.PAUSED:
+        # ADR-039: a deliberate stop — say where, what to look at, how to go on.
+        done = next(
+            (s for s in reversed(state.stages) if s.status is StageStatus.SUCCEEDED), None
+        )
+        where = f" after {done.name!r}" if done else ""
+        console.print(f"[cyan]⏸ run paused{where}[/cyan] — nothing after it has run yet.")
+        if done is not None and done.artifact:
+            console.print(f"review or edit:  {run_dir / 'artifacts' / done.artifact}")
+        console.print(f"then continue:   [bold]batonai resume {state.run_id}[/bold]")
     elif state.status is RunStatus.RUNNING:
         # ADR-034: a run.json still saying "running" means either another
         # baton process is mid-run, or one died without the chance to record
@@ -230,11 +272,37 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             "continues from the unfinished stage"
         )
     else:
+        if report is not None and report.tests_after is not None:
+            console.print("tests: " + _tests_line(
+                report.tests_before, report.tests_after, report.tests_first
+            ))
         if report is not None and report.verdict:
             color = "green" if report.verdict.startswith("APPROVE") else "yellow"
             console.print(f"reviewer verdict: [{color}]{report.verdict}[/{color}]")
         console.print(f"[green]run succeeded[/green] · artifacts: {run_dir / 'artifacts'}")
         console.print(f"[dim]report: {run_dir / 'report.json'}[/dim]")
+
+
+def _tests_line(before: str | None, after: str, tests_first: bool = False) -> str:
+    """ADR-037: the after-state, and the before-state when the baseline ran.
+
+    Deliberately makes no claim that two failing runs failed *the same way*:
+    a suite-level FAILED cannot show that (found live — a TDD run's baseline
+    failed on a missing import, the run's own change then broke five tests,
+    and "already failing" hid the regression). The Reviewer compares outputs.
+    """
+    def mark(result: str) -> str:
+        return "[green]✓ passing[/green]" if result == "PASSED" else "[red]✗ failing[/red]"
+
+    if before is None:
+        return mark(after)
+    # Only a *red* baseline is expected in a test-first run; a green one means
+    # the new tests never failed, which deserves no reassuring label.
+    expected = (
+        " [dim](expected: tests written first)[/dim]"
+        if tests_first and before == "FAILED" else ""
+    )
+    return f"{mark(before)} before{expected} → {mark(after)} after"
 
 
 _STATUS_GLYPH = {
@@ -257,10 +325,11 @@ def render_runs_list(rows) -> None:
             "succeeded": "[green]succeeded[/green]",
             "failed": "[red]failed[/red]",
             "running": "[yellow]unfinished[/yellow]",
+            "paused": "[cyan]paused[/cyan]",
         }.get(state.status.value, state.status.value)
         cost = f"${report.total_cost_usd:.2f}" if report.total_cost_usd is not None else "—"
         request = state.request if len(state.request) <= 48 else state.request[:45] + "…"
-        table.add_row(state.run_id, status, glyphs, cost, report.verdict or "—", request)
+        table.add_row(state.run_id, status, glyphs, cost, report.verdict or "—", escape(request))
     console.print(table)
     if any(report.total_cost_usd is not None for _, report in rows):
         console.print(COST_NOTE, style="dim")
@@ -368,7 +437,10 @@ def render_scan(state) -> None:
             last = state.last_run
             verdict = f" · {last.verdict}" if last.verdict else ""
             row(ok, "baton", f"ready · last run {_relative_age(last.created_at)}"
-                             f'{verdict} · "{last.request[:48]}"')
+                             f'{verdict} · "{escape(last.request[:48])}"')
+            if last.status is RunStatus.PAUSED:  # ADR-039: a run is waiting for you
+                console.print(f"       [cyan]⏸ that run is paused — continue it with: "
+                              f"batonai resume {last.run_id}[/cyan]")
         else:
             row(ok, "baton", "ready · no runs yet")
     else:

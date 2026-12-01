@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="batonai logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#0ea5a4"/>
+    </linearGradient>
+    <linearGradient id="baton" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e0f2fe"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <!-- three stage dots: plan, code, review -->
+  <circle cx="30" cy="96" r="7" fill="#ffffff" opacity="0.45"/>
+  <circle cx="54" cy="96" r="7" fill="#ffffff" opacity="0.7"/>
+  <circle cx="78" cy="96" r="7" fill="#ffffff"/>
+  <!-- the baton, mid-handoff -->
+  <g transform="rotate(-32 66 52)">
+    <rect x="26" y="45" width="76" height="18" rx="9" fill="url(#baton)"/>
+    <rect x="26" y="45" width="22" height="18" rx="9" fill="#fbbf24"/>
+    <rect x="80" y="45" width="22" height="18" rx="9" fill="#fbbf24"/>
+  </g>
+  <!-- motion lines, trailing the baton -->
+  <path d="M14 66 h12 M10 76 h12" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.55"/>
+</svg>

@@ -10,6 +10,12 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from ai_orchestrator.core.findings import (
+    SEVERITIES,
+    count_by_severity,
+    has_previous_block,
+    judgeable_findings,
+)
 from ai_orchestrator.core.models import RunState, StageStatus
 from ai_orchestrator.core.run_manager import RunManager
 
@@ -51,21 +57,43 @@ class Report(BaseModel):
     total_cost_usd: float | None
     cost_note: str = COST_NOTE
     verdict: str | None  # parsed from review.md when present
+    # ADR-037: the project's tests before the coder (baseline) and after it
+    # (tester) — "PASSED" / "FAILED", or None when that stage did not run.
+    tests_before: str | None = None
+    tests_after: str | None = None
+    tests_first: bool = False  # a test_writer ran: the "before" failure is the expected red
+    # Providers whose stages reported tokens but no cost (codex, for one): the
+    # total cost leaves them out, and every place that shows it must say so.
+    cost_unreported: list[str] = []
     stages: list[StageReport]
 
 
-SEVERITIES = ("blocker", "major", "minor")
 _SEVERITY_PATTERN = re.compile(r"\b(blocker|major|minor)\b", re.IGNORECASE)
 
 
-def review_findings(review_text: str) -> dict[str, int]:
-    """Count the Reviewer's findings by severity (ADR-036).
+_TEST_RESULT = re.compile(r"\*\*Result: (PASSED|FAILED)\*\*")
 
-    Pure: reads the `Findings` section of review.md (up to `Suggestions` when
-    present) and counts each severity word once per mention. The reviewer
-    template asks for exactly one severity per finding, so mentions ≈ findings;
-    it is a measurement of the artifact, never an interpretation of it.
+
+def test_result(report_text: str) -> str | None:
+    """PASSED / FAILED from a testrunner report (test_report.md, test_baseline.md)."""
+    match = _TEST_RESULT.search(report_text)
+    return match.group(1) if match else None
+
+
+def review_findings(review_text: str, previous_review: str | None = None) -> dict[str, int]:
+    """The findings the run's reviews *raised*, by severity (ADR-036, ADR-041).
+
+    Pure. Every finding counts once, by its ID and the first severity it
+    names — including one a fix pass has since fixed: a blocker the Reviewer
+    caught is the pipeline's catch whether or not it is still open, and this
+    is the "claimed" number `runs judge` measures "real" against (so real can
+    never exceed claimed). What is still open after a re-review is the verdict's
+    job. Reviews without itemised findings fall back to counting severity words
+    in the `Findings` section (up to `Suggestions`) — the 0.2 measurement.
     """
+    items = judgeable_findings(review_text, previous_review)
+    if items or has_previous_block(review_text):
+        return count_by_severity(items)
     lower = review_text.lower()
     start = lower.find("findings")
     section = review_text[start:] if start != -1 else review_text
@@ -98,11 +126,19 @@ def _total(values: list[int | float | None]) -> int | float | None:
 
 def build_report(state: RunState, run_manager: RunManager) -> Report:
     verdict = None
-    review_path = run_manager.artifacts_dir(state.run_id) / "review.md"
+    artifacts = run_manager.artifacts_dir(state.run_id)
+    review_path = artifacts / "review.md"
     if review_path.is_file():
         match = VERDICT_PATTERN.search(review_path.read_text(encoding="utf-8"))
         if match:
             verdict = match.group(1).upper()
+
+    def tests(stage_name: str, artifact: str) -> str | None:
+        # Only a stage that ran in *this* run counts: on a revise the old
+        # artifact may still be on disk while the stage itself was skipped.
+        ran = any(s.name == stage_name and s.status is StageStatus.SUCCEEDED for s in state.stages)
+        path = artifacts / artifact
+        return test_result(path.read_text(encoding="utf-8")) if ran and path.is_file() else None
 
     starts = [s.started_at for s in state.stages if s.started_at]
     ends = [s.finished_at for s in state.stages if s.finished_at]
@@ -133,6 +169,16 @@ def build_report(state: RunState, run_manager: RunManager) -> Report:
         total_output_tokens=_total([s.output_tokens for s in stages]),
         total_cost_usd=_total([s.cost_usd for s in stages]),
         verdict=verdict,
+        cost_unreported=sorted({
+            s.provider for s in stages
+            if s.provider and s.cost_usd is None
+            and (s.input_tokens is not None or s.output_tokens is not None)
+        }),
+        tests_first=any(
+            s.role == "test_writer" and s.status is StageStatus.SUCCEEDED for s in state.stages
+        ),
+        tests_before=tests("baseline", "test_baseline.md"),
+        tests_after=tests("tester", "test_report.md"),
         stages=stages,
     )
 
