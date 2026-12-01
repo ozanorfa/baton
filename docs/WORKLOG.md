@@ -555,3 +555,7 @@ Running log of all work sessions: what was done, by whom (👤 user / 🤖 Claud
 - 🐛 **Rich markup, everywhere user or provider text is printed (predates 0.3):** `runs list` crashed on a request containing `[/]`; error messages, the wizard's last-run line, lessons and preset descriptions were unescaped. All escaped; the test covers `runs list` now.
 - 🧹 Dead code removed (`previous_status`, `status_counts`, `STATUSES`, `drift_counts` — used only by their own tests, which now test the product functions); the interruption message names stop signals as well as Ctrl-C; item parsing accepts deeper indentation.
 - ✅ 446 passed, ruff clean, green with the provider CLIs hidden from PATH.
+
+## 2026-12-01 (cont.) · v0.3.0
+
+- 👤 "merge ettim" (PR #6, squash) → "hazırla". 🤖 Release PR: version 0.3.0 in `pyproject.toml`, `__init__.py` and `uv.lock`; CHANGELOG's *Unreleased* closed as `[0.3.0] — 2026-12-01`; README status and the guides' pinned-release example moved to v0.3.0. No code changes. After merge: tag `v0.3.0` → the release workflow tests, builds, smoke-tests the wheel and publishes the GitHub release (PyPI still gated off).

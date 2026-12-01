@@ -8,6 +8,14 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-01
+
+The reviewer where you already work (`guard`), a way to test the project's own
+premise on your code (`eval`), baton as an MCP server, test-first runs, and a
+findings ledger — plus every bug found by two independent reviews, a full read
+of the branch, and live runs of each feature with the real CLIs (ADR-037 –
+ADR-047).
+
 ### Added
 - **`batonai guard`** — the Reviewer as a Claude Code Stop hook: work in Claude
   Code as usual; when a turn ends with uncommitted changes, a second model
@@ -166,6 +174,7 @@ First public release. Everything below was built between 2026-07-11 and
 - Requires the provider CLIs (`claude`, `codex`, optionally `agy`,
   `opencode`) to be installed and authenticated separately.
 
-[Unreleased]: https://github.com/ozanorfa/baton/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ozanorfa/baton/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ozanorfa/baton/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ozanorfa/baton/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ozanorfa/baton/releases/tag/v0.1.0
