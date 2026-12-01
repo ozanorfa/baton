@@ -34,6 +34,7 @@ class ArmResult:
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_usd: float | None = None
+    cost_unreported: list[str] = field(default_factory=list)  # providers with no $ reported
     files: int | None = None
     added: int | None = None
     removed: int | None = None

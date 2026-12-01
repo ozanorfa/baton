@@ -200,9 +200,12 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             StageStatus.PENDING: "[dim]· pending[/dim]",
             StageStatus.RUNNING: "[yellow]… running[/yellow]",
         }.get(stage.status, str(stage.status))
+        provider = stage.provider or "—"
+        if stage.fallback_from:
+            provider += f" [dim](fallback from {stage.fallback_from})[/dim]"
         table.add_row(
             stage.name,
-            stage.provider or "—",
+            provider,
             _format_duration(stage.duration_s),
             _tokens_cell(stage),
             style,
@@ -216,7 +219,11 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
                 f"tokens {report.total_input_tokens:,}/{report.total_output_tokens or 0:,}"
             )
         if report.total_cost_usd is not None:
-            totals.append(f"measured cost ${report.total_cost_usd:.2f}*")
+            excluded = (
+                f" (excl. {', '.join(report.cost_unreported)}: tokens only, no $ reported)"
+                if report.cost_unreported else ""
+            )
+            totals.append(f"measured cost ${report.total_cost_usd:.2f}*{excluded}")
         if totals:
             console.print("totals: " + " · ".join(totals), style="dim")
         if report.total_cost_usd is not None:
@@ -263,7 +270,9 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
         )
     else:
         if report is not None and report.tests_after is not None:
-            console.print("tests: " + _tests_line(report.tests_before, report.tests_after))
+            console.print("tests: " + _tests_line(
+                report.tests_before, report.tests_after, report.tests_first
+            ))
         if report is not None and report.verdict:
             color = "green" if report.verdict.startswith("APPROVE") else "yellow"
             console.print(f"reviewer verdict: [{color}]{report.verdict}[/{color}]")
@@ -271,16 +280,21 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
         console.print(f"[dim]report: {run_dir / 'report.json'}[/dim]")
 
 
-def _tests_line(before: str | None, after: str) -> str:
-    """ADR-037: the after-state, and the before-state when the baseline ran."""
+def _tests_line(before: str | None, after: str, tests_first: bool = False) -> str:
+    """ADR-037: the after-state, and the before-state when the baseline ran.
+
+    Deliberately makes no claim that two failing runs failed *the same way*:
+    a suite-level FAILED cannot show that (found live — a TDD run's baseline
+    failed on a missing import, the run's own change then broke five tests,
+    and "already failing" hid the regression). The Reviewer compares outputs.
+    """
     def mark(result: str) -> str:
         return "[green]✓ passing[/green]" if result == "PASSED" else "[red]✗ failing[/red]"
 
     if before is None:
         return mark(after)
-    if before == "FAILED" and after == "FAILED":
-        return f"{mark(after)} [dim](already failing before the change)[/dim]"
-    return f"{mark(before)} before → {mark(after)} after"
+    expected = " [dim](expected: tests written first)[/dim]" if tests_first else ""
+    return f"{mark(before)} before{expected} → {mark(after)} after"
 
 
 _STATUS_GLYPH = {

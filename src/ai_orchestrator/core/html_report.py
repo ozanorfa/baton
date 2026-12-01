@@ -180,7 +180,13 @@ def _chips(state: RunState, report: Report) -> str:
             f"{report.total_output_tokens or 0:,} tokens</span>"
         )
     if report.total_cost_usd is not None:
-        chips.append(f'<span class="chip">${report.total_cost_usd:.2f} API-equivalent*</span>')
+        extra = (
+            f" + {html.escape('/'.join(report.cost_unreported))} (no $ reported)"
+            if report.cost_unreported else ""
+        )
+        chips.append(
+            f'<span class="chip">${report.total_cost_usd:.2f} API-equivalent*{extra}</span>'
+        )
     return '<div class="chips">' + "".join(chips) + "</div>"
 
 
@@ -195,7 +201,10 @@ def _stage_table(state: RunState) -> str:
         if s.usage and s.usage.input_tokens is not None:
             tokens = f"{s.usage.input_tokens:,} / {s.usage.output_tokens or 0:,}"
         rows.append(
-            f"<tr><td>{html.escape(s.name)}</td><td>{html.escape(s.provider or '—')}</td>"
+            f"<tr><td>{html.escape(s.name)}</td><td>{html.escape(s.provider or '—')}"
+            + (f" <small>(fallback from {html.escape(s.fallback_from)})</small>"
+               if s.fallback_from else "")
+            + "</td>"
             f"<td>{_duration(s.duration_s)}</td><td>{tokens}</td>"
             f"<td>{html.escape(glyph.get(s.status, str(s.status)))}</td></tr>"
         )

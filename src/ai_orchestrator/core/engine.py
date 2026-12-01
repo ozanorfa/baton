@@ -326,6 +326,7 @@ class PipelineEngine:
             ]
             for attempt, (provider_name, adapter, timeout_s) in enumerate(candidates):
                 record.provider = provider_name
+                record.fallback_from = stage.provider_name if attempt > 0 else None
                 attempt_prompt = prompt
                 if attempt > 0 and stage.allow_edits:
                     attempt_prompt = prompt + FALLBACK_NOTE

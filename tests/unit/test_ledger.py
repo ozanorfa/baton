@@ -64,3 +64,13 @@ def test_project_history_fills_gaps_without_doubles(tmp_path: Path) -> None:
     ledger.record_run(state, since=NOW - timedelta(minutes=1))
     merged = ledger.with_project_history(ledger.read_ledger(), [state])
     assert len(merged) == 2  # the same two stages, not four
+
+
+def test_zero_token_providers_are_not_quota_pools(tmp_path: Path) -> None:
+    """Found live: `batonai usage` listed the test runner as a pool with
+    "2 unmeasured" calls — it calls no model and spends no quota."""
+    state = _state(tmp_path, NOW)
+    state.stages.append(StageResult(name="tester", role="tester", status=StageStatus.SUCCEEDED,
+                                    provider="testrunner", started_at=NOW, finished_at=NOW))
+    ledger.record_run(state, since=NOW - timedelta(minutes=1))
+    assert "testrunner" not in {e.provider for e in ledger.read_ledger()}

@@ -139,6 +139,7 @@ def _baton_arm(
     arm.input_tokens = report.total_input_tokens
     arm.output_tokens = report.total_output_tokens
     arm.cost_usd = report.total_cost_usd
+    arm.cost_unreported = report.cost_unreported
     review = manager.artifacts_dir(state.run_id) / "review.md"
     previous = manager.artifacts_dir(state.run_id) / "previous_review.md"
     if review.is_file():
@@ -163,6 +164,8 @@ def _arm_cells(arm: ev.ArmResult) -> list[str]:
         f"{arm.input_tokens:,}/{arm.output_tokens or 0:,}" if arm.input_tokens is not None else "—"
     )
     cost = f"${arm.cost_usd:.2f}" if arm.cost_usd is not None else "—"
+    if arm.cost_unreported:  # e.g. codex reports tokens but no $: not comparable as-is
+        cost += f" + {'/'.join(arm.cost_unreported)} (no $)"
     wall = f"{arm.wall_s:.0f}s" if arm.wall_s is not None else "—"
     findings = (
         "/".join(str(arm.findings.get(k, 0)) for k in ("blocker", "major", "minor"))

@@ -21,6 +21,10 @@ from ai_orchestrator.core.models import AgentResult, RunState, StageStatus
 
 LEDGER_FILE = "usage.jsonl"
 
+# Built-in providers that call no model (ADR-018, ADR-024): they spend no quota,
+# so they are not quota pools and never appear in the ledger.
+ZERO_TOKEN_PROVIDERS = frozenset({"testrunner", "deterministic"})
+
 
 @dataclass
 class Entry:
@@ -67,6 +71,8 @@ def _stage_entries(state: RunState, since: datetime | None) -> list[Entry]:
     out: list[Entry] = []
     for stage in state.stages:
         if stage.finished_at is None or stage.provider is None:
+            continue
+        if stage.provider in ZERO_TOKEN_PROVIDERS:
             continue
         if stage.status not in (StageStatus.SUCCEEDED, StageStatus.FAILED):
             continue
@@ -167,8 +173,8 @@ def summarize(
     for label, span in WINDOWS:
         per_provider: dict[str, Totals] = {}
         for entry in entries:
-            if now - entry.when > span:
-                continue
+            if now - entry.when > span or entry.provider in ZERO_TOKEN_PROVIDERS:
+                continue  # (zero-token lines written before they were filtered out)
             totals = per_provider.setdefault(entry.provider, Totals())
             totals.calls += 1
             if entry.input_tokens is None and entry.output_tokens is None:

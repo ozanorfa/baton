@@ -69,6 +69,18 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
   addition to the three green CI checks.
 
 ### Fixed
+- Found in live runs: a red test suite after the change is now always a
+  blocking review finding, even when the request caused it, and the summary no
+  longer claims two failing runs failed "the same way" (a test-first run's
+  regression read as "already failing before the change").
+- The "working tree is not clean" warning ignores baton's own `.ai/` and
+  generated files such as `__pycache__/`, exactly as the reviewed diff does —
+  it fired on every run after an uncommitted `batonai init`.
+- A stage that fell back to another provider says so in `runs show` and the
+  HTML report (`fallback from claude`); run and eval cost totals name the
+  providers that report tokens but no cost (`$0.35 + codex`).
+- `batonai usage` no longer lists the zero-token test runner as a quota pool;
+  guard messages use project-relative paths.
 - The run header now shows which provider runs each stage
   (`planner[codex] → coder[claude] …`): Rich had been reading `[codex]` as a
   style tag and dropping it since 0.1.

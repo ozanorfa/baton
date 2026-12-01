@@ -56,6 +56,10 @@ class Report(BaseModel):
     # (tester) — "PASSED" / "FAILED", or None when that stage did not run.
     tests_before: str | None = None
     tests_after: str | None = None
+    tests_first: bool = False  # a test_writer ran: the "before" failure is the expected red
+    # Providers whose stages reported tokens but no cost (codex, for one): the
+    # total cost leaves them out, and every place that shows it must say so.
+    cost_unreported: list[str] = []
     stages: list[StageReport]
 
 
@@ -163,6 +167,14 @@ def build_report(state: RunState, run_manager: RunManager) -> Report:
         total_output_tokens=_total([s.output_tokens for s in stages]),
         total_cost_usd=_total([s.cost_usd for s in stages]),
         verdict=verdict,
+        cost_unreported=sorted({
+            s.provider for s in stages
+            if s.provider and s.cost_usd is None
+            and (s.input_tokens is not None or s.output_tokens is not None)
+        }),
+        tests_first=any(
+            s.role == "test_writer" and s.status is StageStatus.SUCCEEDED for s in state.stages
+        ),
         tests_before=tests("baseline", "test_baseline.md"),
         tests_after=tests("tester", "test_report.md"),
         stages=stages,

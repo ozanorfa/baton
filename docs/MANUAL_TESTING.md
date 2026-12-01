@@ -514,7 +514,7 @@ Covers: pause → edit plan → resume uses the edit; quota fallback moves a sta
 
 ## Tests before and after the Coder (ADR-037) — and test-first
 
-**Live, zero extra tokens:** on a project whose suite is *already* red, `batonai --with-tester "<a small unrelated change>"`. Expect the summary line `tests: ✗ failing (already failing before the change)` and a Reviewer that does **not** block on the pre-existing failure.
+**Live, zero extra tokens:** on a project whose suite is *already* red, `batonai --with-tester "<a small unrelated change>"`. Expect the summary line `tests: ✗ failing before → ✗ failing after` and a Reviewer that does **not** block on the pre-existing failure once it has compared the two outputs. Then break a test on purpose (`batonai revise "…, do not touch the tests"`): the Reviewer must return NEEDS WORK with a blocker saying the request and the tests disagree.
 
 **Live — test-first (Codex writes tests, Claude implements):**
 ```bash

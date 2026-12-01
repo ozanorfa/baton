@@ -104,6 +104,9 @@ class StageResult(BaseModel):
     session_id: str | None = None
     usage: Usage | None = None
     error: str | None = None
+    # ADR-043: the provider this stage was meant to run on, when a quota
+    # failure moved it to `provider` — so the record says what really happened.
+    fallback_from: str | None = None
 
     @property
     def duration_s(self) -> float | None:

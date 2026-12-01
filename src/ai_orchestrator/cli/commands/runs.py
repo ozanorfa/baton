@@ -179,6 +179,7 @@ def measure_run(manager: RunManager, run_id: str) -> dict:
         "input_tokens": report.total_input_tokens,
         "output_tokens": report.total_output_tokens,
         "cost_usd": report.total_cost_usd,
+        "cost_excludes": report.cost_unreported,  # providers that reported no $
         "verdict": report.verdict,
         "findings": findings,
         # ADR-041: the user's own count of findings that were real
@@ -235,6 +236,8 @@ def export_runs(
             if r["input_tokens"] is not None else "—"
         )
         cost = f"{r['cost_usd']:.2f}" if r["cost_usd"] is not None else "—"
+        if r["cost_excludes"]:
+            cost += f" + {'/'.join(r['cost_excludes'])}"
         found = (
             " / ".join(str(r["findings"][s]) for s in SEVERITIES) if r["findings"] else "—"
         )

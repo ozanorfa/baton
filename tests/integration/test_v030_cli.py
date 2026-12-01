@@ -178,6 +178,9 @@ def test_coder_out_of_quota_falls_back_to_the_next_provider(
     assert "fake is out of quota — retrying on fake_alt" in result.output
     coder = next(s for s in state_of(project)["stages"] if s["name"] == "coder")
     assert coder["provider"] == "fake_alt" and coder["status"] == "succeeded"
+    assert coder["fallback_from"] == "fake"  # the record says what really happened
+    shown = runner.invoke(app, ["runs", "show", state_of(project)["run_id"]], env=WIDE)
+    assert "fallback from fake" in shown.output
 
 
 # -- ADR-041: judge findings; export; html ---------------------------------------------
@@ -301,3 +304,22 @@ def test_run_header_names_the_provider_of_each_stage(tmp_path, monkeypatch, fake
     make_project(tmp_path, monkeypatch)
     result = runner.invoke(app, ["run", f"go [[write@coder:a.py:x]] {APPROVE}"], env=WIDE)
     assert "planner[fake] → baseline[testrunner] (off) → coder[fake]" in result.output
+
+
+def test_batons_own_files_never_make_the_tree_dirty(tmp_path, monkeypatch, fake_registry) -> None:
+    """Found live: an uncommitted `.ai/` (right after `batonai init`) or a
+    `__pycache__/` triggered "working tree is not clean" — though neither ever
+    reaches the reviewer's diff."""
+    project = make_project(tmp_path, monkeypatch)
+    subprocess.run(["git", "rm", "-rq", "--cached", ".ai"], cwd=project, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "u"],
+                   cwd=project, check=True)
+    (project / "__pycache__").mkdir()
+    (project / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    quiet = runner.invoke(app, ["run", f"go [[write@coder:a.py:x]] {APPROVE}"], env=WIDE)
+    assert quiet.exit_code == 0, quiet.output
+    assert "not clean" not in quiet.output
+
+    (project / "mine.txt").write_text("the user's own edit", encoding="utf-8")
+    warned = runner.invoke(app, ["run", f"go [[write@coder:b.py:x]] {APPROVE}"], env=WIDE)
+    assert "not clean" in warned.output

@@ -12,14 +12,18 @@ from ai_orchestrator.cli import render
 from ai_orchestrator.cli.commands import _shared as shared
 from ai_orchestrator.core.models import RunStatus, StageStatus
 from ai_orchestrator.core.reporter import save_report
+from ai_orchestrator.core.workspace import EXCLUDE_PATHSPECS
 from ai_orchestrator.transport.headless import HeadlessTransport
 
 
 def _warn_if_dirty_git_tree(project_dir: Path) -> None:
     """ADR-007: a run should start from a clean tree so its diff is unambiguous."""
     try:
+        # Same exclusions as the captured diff (ADR-027): baton's own `.ai/` (an
+        # uncommitted `batonai init`) and generated files such as __pycache__
+        # never reach the reviewer, so they must not make the tree read "dirty".
         status = subprocess.run(
-            ["git", "status", "--porcelain"],
+            ["git", "status", "--porcelain", "--", ".", *EXCLUDE_PATHSPECS],
             cwd=project_dir, capture_output=True, text=True, encoding="utf-8",
             timeout=10, shell=False,
         )

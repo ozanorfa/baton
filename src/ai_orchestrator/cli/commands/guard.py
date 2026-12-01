@@ -58,6 +58,14 @@ def _settings_file(project_dir: Path, shared: bool) -> Path:
     return project_dir / ".claude" / name
 
 
+def _shown(path: Path, project_dir: Path) -> str:
+    """Project-relative, so the line fits a terminal instead of wrapping mid-path."""
+    try:
+        return path.relative_to(project_dir).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def _read_settings(path: Path) -> dict:
     """The settings file as a dict. A file baton cannot parse is never
     overwritten: the user's other settings live there too."""
@@ -117,7 +125,7 @@ def install(
     path = _settings_file(project_dir, shared)
     settings = _read_settings(path)
     if _installed(settings):
-        render.console.print(f"the guard is already installed in {path}")
+        render.console.print(f"the guard is already installed in {_shown(path, project_dir)}")
         return
     hooks = settings.setdefault("hooks", {})
     stop = hooks.setdefault("Stop", [])
@@ -126,11 +134,17 @@ def install(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     _ensure_guard_dir(project_dir)
-    render.console.print(f"[green]guard installed[/green] → {path}")
+    render.console.print(f"[green]guard installed[/green] → {_shown(path, project_dir)}")
     render.console.print(
         "From the next Claude Code session in this project, each finished turn with "
         "uncommitted changes is reviewed by your configured Reviewer. On NEEDS WORK, Claude "
         "gets the findings and keeps going (at most guard.max_rounds times per request)."
+    )
+    render.console.print(
+        "[yellow]Note:[/yellow] the first time Claude Code opens this folder with the hook in "
+        "place, it may ask whether you trust the folder and warn that it configures hooks — "
+        "that hook is the guard. The highlighted default there is [bold]No, exit[/bold]; "
+        "choose [bold]Yes, I trust this folder[/bold]."
     )
     render.console.print("[dim]remove with: batonai guard uninstall[/dim]")
 
@@ -157,7 +171,7 @@ def uninstall() -> None:
             if not settings["hooks"]:
                 del settings["hooks"]
         path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-        removed.append(str(path))
+        removed.append(_shown(path, project_dir))
     if removed:
         render.console.print("[green]guard removed[/green] from " + ", ".join(removed))
     else:
@@ -169,7 +183,7 @@ def status() -> None:
     """Where the guard is installed, and what it last said."""
     project_dir = Path.cwd()
     where = [
-        str(_settings_file(project_dir, shared)) for shared in (False, True)
+        _shown(_settings_file(project_dir, shared), project_dir) for shared in (False, True)
         if _installed(_read_settings(_settings_file(project_dir, shared)))
     ]
     render.console.print(
@@ -288,7 +302,10 @@ def decide(project_dir: Path, event: dict) -> dict | None:
     review_path.write_text(result.text, encoding="utf-8")
     match = VERDICT_PATTERN.search(result.text)
     verdict = match.group(1).upper() if match else None
-    state.update(last_patch=digest, last_review=str(review_path), last_verdict=verdict)
+    # Relative to the project: Claude Code shows this line in the session, and an
+    # absolute temp-dir path wraps across three lines of the TUI.
+    shown_path = review_path.relative_to(project_dir).as_posix()
+    state.update(last_patch=digest, last_review=shown_path, last_verdict=verdict)
 
     if verdict == "NEEDS WORK":
         rounds[session] = rounds.get(session, 0) + 1
@@ -300,7 +317,7 @@ def decide(project_dir: Path, event: dict) -> dict | None:
     _save_state(project_dir, state)
     return {
         "systemMessage": f"baton guard: {outcome.provider} reviewed the diff — "
-        f"{verdict or 'no verdict line'}. Review: {review_path}"
+        f"{verdict or 'no verdict line'}. Review: {shown_path}"
     }
 
 
