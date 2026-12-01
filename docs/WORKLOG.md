@@ -559,3 +559,10 @@ Running log of all work sessions: what was done, by whom (👤 user / 🤖 Claud
 ## 2026-12-01 (cont.) · v0.3.0
 
 - 👤 "merge ettim" (PR #6, squash) → "hazırla". 🤖 Release PR: version 0.3.0 in `pyproject.toml`, `__init__.py` and `uv.lock`; CHANGELOG's *Unreleased* closed as `[0.3.0] — 2026-12-01`; README status and the guides' pinned-release example moved to v0.3.0. No code changes. After merge: tag `v0.3.0` → the release workflow tests, builds, smoke-tests the wheel and publishes the GitHub release (PyPI still gated off).
+
+## 2026-12-01 (cont.) · On PyPI
+
+- 👤 Added the PyPI pending trusted publisher (batonai · ozanorfa/baton · release.yml · environment pypi), with screenshots along the way — "nasıl yapacağım bu işi" → done. Chose "delete + rerun" for v0.3.0.
+- 🤖 `PYPI_PUBLISH=true`; deleted the v0.3.0 GitHub release entry (tag kept) and re-ran the release workflow: PyPI upload ✓, release recreated with the wheel, the sdist and their `.publish.attestation` files. Verified from a clean environment: `uvx batonai@0.3.0 --version` from pypi.org → `batonai 0.3.0`.
+- 📝 Note on the repo sidebar's green "pypi" deployment for v0.2.0/v0.3.0: that was the *environment* the job ran in, not an upload — the PyPI step had been skipped until now.
+- 📝 Follow-up PR: README/guides install from PyPI again (PyPI badge in place of the release badge); the release workflow's last step updates an existing release instead of failing, so re-publishing a tag is one re-run, not delete + re-run.

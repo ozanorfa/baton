@@ -1,4 +1,4 @@
-# Publish to PyPI on a version tag (v0.1.0, v0.2.0, …).
+# Publish to PyPI on a version tag (v0.1.0, v0.2.0, …). Live since v0.3.0.
 #
 # Always creates the GitHub release with the built wheel + sdist attached.
 # Additionally publishes to PyPI via "trusted publishing" (OIDC, no stored
@@ -67,8 +67,15 @@ jobs:
       - name: GitHub release with the built files
         env:
           GH_TOKEN: ${{ github.token }}
+        # Idempotent: a re-run (e.g. to publish an existing tag to PyPI after
+        # the trusted publisher was added) updates the release's files instead
+        # of failing on "release already exists".
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --notes "See CHANGELOG.md for this release's notes. Install from PyPI (\`uv tool install batonai\`) when published, or from the attached wheel: \`uv tool install ./batonai-*.whl\`."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$GITHUB_REF_NAME" \
+              --notes "See CHANGELOG.md for this release's notes. Install from PyPI: \`uv tool install batonai\` (or \`pipx install batonai\`); the wheel and sdist are attached with their build attestations."
+          fi
