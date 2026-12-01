@@ -5,6 +5,7 @@ never spawn processes themselves — that keeps every adapter unit-testable
 against recorded fixtures with no subprocess (defense against risk R1).
 """
 
+import re
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
@@ -26,6 +27,16 @@ def _sanitize(text: str, limit: int) -> str | None:
     if not cleaned:
         return None
     return cleaned[: limit - 1] + "…" if len(cleaned) > limit else cleaned
+
+
+# ADR-043: how vendors phrase "you are out of quota / slow down". Read only from
+# the failure's error text and stderr — never from a model's answer, which may
+# legitimately be about rate limiting (the feature being built, say).
+QUOTA_PATTERN = re.compile(
+    r"usage limit|rate[ _-]?limit|quota|\b429\b|too many requests|limit reached"
+    r"|resource[ _-]?exhausted|overloaded|out of credits|insufficient[ _-]credits",
+    re.IGNORECASE,
+)
 
 
 class ProviderAdapter(ABC):
@@ -69,6 +80,19 @@ class ProviderAdapter(ABC):
     def parse(self, raw: TransportResult) -> AgentResult:
         """Normalize raw CLI output. Malformed output must yield a failed
         AgentResult, never raise — the raw material is preserved on disk."""
+
+    def quota_exhausted(self, raw: TransportResult, result: AgentResult) -> bool:
+        """Did this failure come from quota or rate limiting? (ADR-043)
+
+        Decides whether a role's `fallback` providers may take over. The
+        default reads the failure's error text and the last of stderr against
+        common vendor phrasing; an adapter that knows its CLI's exact signal
+        can override this. A timeout is never a quota failure.
+        """
+        if result.success or raw.timed_out:
+            return False
+        haystack = f"{result.error or ''}\n{raw.error or ''}\n{raw.stderr[-4000:]}"
+        return bool(QUOTA_PATTERN.search(haystack))
 
 
 def invoke(adapter: ProviderAdapter, transport: Transport, request: AgentRequest) -> AgentResult:

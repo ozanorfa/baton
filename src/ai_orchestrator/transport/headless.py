@@ -63,8 +63,15 @@ def resolve_executable(name: str) -> str:
     return shutil.which(name) or name
 
 
+# ADR-046: set in every process baton launches. A provider CLI passes its
+# environment on to its own hooks, so a `batonai guard` Stop hook fired by a
+# pipeline stage's `claude -p` (or by the guard's own reviewer) sees this and
+# stands down — no review inside a review, no recursion.
+ACTIVE_ENV = "BATONAI_ACTIVE"
+
+
 def _popen(invocation: Invocation) -> subprocess.Popen:
-    env = {**os.environ, **invocation.env}
+    env = {**os.environ, ACTIVE_ENV: "1", **invocation.env}
     argv = [resolve_executable(invocation.argv[0]), *invocation.argv[1:]]
     isolation = (
         {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}

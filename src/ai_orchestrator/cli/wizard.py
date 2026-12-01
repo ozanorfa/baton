@@ -111,7 +111,7 @@ def _dispatch(action: str, state: scan.WorkspaceScan, health: bool) -> None:
         run(
             request=_ask_request(),
             with_designer=False, with_tester=False, with_publisher=False,
-            fix_loop=False, health=health,
+            fix_loop=False, health=health, preset=None, pause_after=None,
         )
     elif action == "revise":
         revise(
@@ -185,7 +185,7 @@ def _launch() -> None:
             run(
                 request=request,
                 with_designer=False, with_tester=False, with_publisher=False,
-                fix_loop=False, health=bool(state.health),
+                fix_loop=False, health=bool(state.health), preset=None, pause_after=None,
             )
         elif step is Step.MENU:
             _dispatch(_ask_menu(state), state, health=bool(state.health))

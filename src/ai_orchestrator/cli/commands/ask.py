@@ -6,6 +6,7 @@ import typer
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.config.loader import ConfigError, load_config
+from ai_orchestrator.core import ledger
 from ai_orchestrator.core.models import AgentRequest
 from ai_orchestrator.providers import load_all
 from ai_orchestrator.providers.base import invoke
@@ -53,6 +54,7 @@ def ask(
         f"timeout {provider_cfg.timeout_s}s…[/dim]"
     )
     result = invoke(adapter, HeadlessTransport(), request)
+    ledger.record_call(Path.cwd(), "ask", role_cfg.provider, result)  # ADR-044
 
     if not result.success:
         render.render_error(f"provider failed: {result.error or 'unknown error'}")

@@ -28,7 +28,15 @@ class RunManager:
         stamp = datetime.now(UTC).strftime("%Y-%m-%d_%H%M")
         return f"{stamp}_{secrets.token_hex(2)}"
 
-    def create_run(self, request: str, stages: list[StageSpec]) -> RunState:
+    def create_run(
+        self,
+        request: str,
+        stages: list[StageSpec],
+        *,
+        preset: str | None = None,
+        enabled_stages: list[str] | None = None,
+        fix_loop: bool = False,
+    ) -> RunState:
         # ids have minute granularity + 2 random bytes; retry on the rare
         # collision (e.g. concurrent runs in one project) instead of crashing
         for attempt in range(5):
@@ -47,6 +55,9 @@ class RunManager:
             request=request,
             project_dir=self.project_dir,
             stages=[StageResult(name=s.name, role=s.role) for s in stages],
+            preset=preset,
+            enabled_stages=enabled_stages,
+            fix_loop=fix_loop,
         )
         self.save(state)
         return state

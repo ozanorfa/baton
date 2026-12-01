@@ -25,6 +25,6 @@ Produce a markdown plan with exactly these sections:
 
 1. **Goal** — one sentence restating what will be built and why.
 2. **Approach** — the chosen approach and, if alternatives were considered, one line on why this one.
-3. **Steps** — numbered, concrete, ordered implementation steps. Name the files to create or modify per step (relative paths). Be specific enough that a competent coder needs no further decisions for the routine parts.
+3. **Steps** — numbered, concrete, ordered implementation steps. Name the files to create or modify per step as relative paths in backticks (e.g. `src/app/settings.py`) — the pipeline later compares them with the files that actually changed. Be specific enough that a competent coder needs no further decisions for the routine parts.
 4. **Acceptance criteria** — checkable statements defining "done".
 5. **Risks & notes** — anything the coder must watch out for (edge cases, compatibility, conventions to follow). Write "None" if genuinely none.

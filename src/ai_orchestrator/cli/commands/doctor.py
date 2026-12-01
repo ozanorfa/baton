@@ -16,18 +16,29 @@ from ai_orchestrator.cli import render
 from ai_orchestrator.config.loader import ConfigError, load_config
 from ai_orchestrator.config.schema import AppConfig
 from ai_orchestrator.core.models import Health
+from ai_orchestrator.core.routing import stage_enabled
 from ai_orchestrator.providers import load_all
 from ai_orchestrator.providers.registry import UnknownProviderError
 from ai_orchestrator.transport.headless import HeadlessTransport
 
 
+def _runs(config: AppConfig, role_name: str) -> bool:
+    """Whether a role will actually run — the routing rule, so `baseline` reads
+    as off whenever the tester is (ADR-037)."""
+    if role_name in config.pipeline.stages:
+        return stage_enabled(config, role_name)
+    return False  # bound, but not in the stage list → never runs
+
+
 def required_providers(config: AppConfig) -> set[str]:
-    """Providers bound to roles that will actually run: in the stage list AND enabled."""
-    return {
-        config.roles[stage].provider
-        for stage in config.pipeline.stages
-        if stage in config.roles and config.roles[stage].enabled
-    }
+    """Providers bound to roles that will actually run (in the stage list AND
+    enabled), plus their quota fallbacks (ADR-043)."""
+    required: set[str] = set()
+    for stage in config.pipeline.stages:
+        if stage in config.roles and stage_enabled(config, stage):
+            required.add(config.roles[stage].provider)
+            required.update(config.roles[stage].fallback)
+    return required
 
 
 def doctor() -> None:
@@ -44,8 +55,13 @@ def doctor() -> None:
 
     used_by: dict[str, list[str]] = {}
     for role_name, role in loaded.config.roles.items():
-        label = role_name if role.enabled else f"{role_name} (off)"
+        on = _runs(loaded.config, role_name)
+        label = role_name if on else f"{role_name} (off)"
         used_by.setdefault(role.provider, []).append(label)
+        for fallback in role.fallback:
+            used_by.setdefault(fallback, []).append(
+                f"{role_name} (fallback)" if on else f"{role_name} (fallback, off)"
+            )
 
     rows: list[render.DoctorRow] = []
     for name, provider_cfg in loaded.config.providers.items():

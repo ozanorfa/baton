@@ -58,9 +58,14 @@ def revise(
 
     loaded = shared.load_config_or_exit(
         project_dir,
-        shared.stage_overrides(
-            with_designer=with_designer, with_tester=with_tester, with_publisher=with_publisher
-        ),
+        {
+            **shared.state_overrides(state, project_dir),
+            **shared.stage_overrides(
+                with_designer=with_designer, with_tester=with_tester,
+                with_publisher=with_publisher,
+            ),
+        },
+        preset=state.preset,
     )
     transport = HeadlessTransport()
     resolved = shared.preflight_or_exit(loaded, transport)

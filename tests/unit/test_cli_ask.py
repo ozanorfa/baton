@@ -65,3 +65,19 @@ def test_ask_provider_failure_exits_1(tmp_path: Path, monkeypatch) -> None:
     result = runner.invoke(app, ["ask", "--role", "coder", "hi"])
     assert result.exit_code == 1
     assert "binary not found" in result.output
+
+
+def test_piped_stdin_is_reconfigured_to_utf8(monkeypatch) -> None:
+    """Review finding: Windows decodes piped stdin with the ANSI code page, so the
+    guard hook and MCP server saw a garbled non-ASCII cwd."""
+    import io
+    import sys
+
+    from ai_orchestrator.cli import app as app_module
+
+    piped = io.TextIOWrapper(io.BytesIO("{\"cwd\": \"C:/projeler/özel\"}".encode()),
+                             encoding="cp1252")
+    monkeypatch.setattr(sys, "stdin", piped)
+    app_module._utf8_console()
+    assert sys.stdin.encoding == "utf-8"
+    assert "özel" in sys.stdin.read()
