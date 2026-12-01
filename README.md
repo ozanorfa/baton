@@ -9,7 +9,7 @@
 A local-first CLI that hands your request from model to model — **Codex plans, Claude Code builds, your tests run, Codex reviews** — with zero tokens spent on coordination and no commit made without you.
 
 [![CI](https://github.com/ozanorfa/baton/actions/workflows/ci.yml/badge.svg)](https://github.com/ozanorfa/baton/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ozanorfa/baton?color=6366f1)](https://github.com/ozanorfa/baton/releases)
+[![PyPI](https://img.shields.io/pypi/v/batonai?color=6366f1)](https://pypi.org/project/batonai/)
 [![Python](https://img.shields.io/badge/python-3.12%2B-0ea5a4)](pyproject.toml)
 [![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-tested%20in%20CI-555)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
@@ -34,7 +34,7 @@ batonai makes that the default, without turning your workflow into an agent fram
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/ozanorfa/baton   # or: pipx install git+https://github.com/ozanorfa/baton
+uv tool install batonai                                 # or: pipx install batonai
 cd your-project                                          # a git repo with a clean tree
 batonai                                                  # scans, sets up, asks what you want
 ```
@@ -119,7 +119,7 @@ The Coder stage **edits your repository unattended** (scoped to the project dire
 
 ## Status
 
-**v0.3.0** (2026-12-01; [releases](https://github.com/ozanorfa/baton/releases) carry the wheel — not on PyPI yet) — see [CHANGELOG.md](CHANGELOG.md). Verified live on macOS with the real CLIs (a real Flutter app end to end); the 440+ test suite needs no AI access and runs on macOS, Linux and Windows in CI. Every 0.3 feature was exercised live on 2026-12-01 with the real CLIs — the guard (headless and in an interactive Claude Code session), test-first runs with a paused and edited plan, the quota fallback, the findings ledger through a full open → fixed cycle, `eval`, and both MCP tools from Claude Code. In the first guard run, Codex caught a real input-validation bug in the function Claude had just written, and Claude fixed it before stopping. The suite also passes in a Linux container. Not yet verified: a live run with the real CLIs on Linux or Windows. Every design choice is written down in [47 ADRs](docs/DECISIONS.md).
+**v0.3.0** (2026-12-01; on [PyPI](https://pypi.org/project/batonai/), and every [release](https://github.com/ozanorfa/baton/releases) carries the wheel with a build attestation) — see [CHANGELOG.md](CHANGELOG.md). Verified live on macOS with the real CLIs (a real Flutter app end to end); the 440+ test suite needs no AI access and runs on macOS, Linux and Windows in CI. Every 0.3 feature was exercised live on 2026-12-01 with the real CLIs — the guard (headless and in an interactive Claude Code session), test-first runs with a paused and edited plan, the quota fallback, the findings ledger through a full open → fixed cycle, `eval`, and both MCP tools from Claude Code. In the first guard run, Codex caught a real input-validation bug in the function Claude had just written, and Claude fixed it before stopping. The suite also passes in a Linux container. Not yet verified: a live run with the real CLIs on Linux or Windows. Every design choice is written down in [47 ADRs](docs/DECISIONS.md).
 
 ## Documentation
 
@@ -144,7 +144,7 @@ uv run pytest          # unit + contract (recorded real CLI fixtures) + integrat
 uv run ruff check .
 ```
 
-**Releasing** (maintainers): bump `version` in `pyproject.toml`, move *Unreleased* in `CHANGELOG.md` to the new version, merge, then `git tag v<version> && git push origin v<version>`. The `release` workflow checks the tag against the version, runs the suite, builds, and creates the GitHub release with the wheel (PyPI publishing is switched on by the `PYPI_PUBLISH` repository variable).
+**Releasing** (maintainers): bump `version` in `pyproject.toml`, move *Unreleased* in `CHANGELOG.md` to the new version, merge, then `git tag v<version> && git push origin v<version>`. The `release` workflow checks the tag against the version, runs the suite, builds, publishes to PyPI through trusted publishing (no stored token; gated by the `PYPI_PUBLISH` repository variable, now on) and creates — or, on a re-run, updates — the GitHub release with the wheel, the sdist and their attestations.
 
 If you move the checkout, the old `.venv` keeps absolute paths (`uv run pytest` then fails to import `ai_orchestrator`): `rm -rf .venv && uv sync`, and `unset VIRTUAL_ENV` if your shell still exports the old one.
 

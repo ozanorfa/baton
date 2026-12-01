@@ -8,6 +8,12 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
 
 ## [Unreleased]
 
+### Changed
+- **batonai is on PyPI** (from 0.3.0): `uv tool install batonai` or
+  `pipx install batonai`. README and both guides install from PyPI again.
+- The release workflow updates an existing GitHub release instead of failing,
+  so a tag can be re-published (e.g. to PyPI) by re-running it.
+
 ## [0.3.0] — 2026-12-01
 
 The reviewer where you already work (`guard`), a way to test the project's own
