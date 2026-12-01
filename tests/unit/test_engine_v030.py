@@ -232,3 +232,35 @@ def test_revise_from_planner_keeps_the_original_baseline(repo: Path) -> None:
     assert [role for role, _, _ in adapter.calls].count("baseline") == 1
     log = EventLog(manager.logs_dir(state.run_id)).read()
     assert any(e["event"] == "stage_reused" for e in log)
+
+
+def test_a_pass_that_leaves_the_tree_clean_drops_the_stale_diff(repo: Path) -> None:
+    """Pre-0.3 edge found in the final read: when a revise undid every change,
+    the previous pass's diff.patch still went to the Reviewer."""
+    manager = RunManager(repo)
+    target = repo / "app.py"
+
+    def first(_r):
+        target.write_text("x = 1\n", encoding="utf-8")
+        return AgentResult(success=True, text="added")
+
+    def undo(_r):
+        target.unlink()
+        return AgentResult(success=True, text="removed again")
+
+    steps = iter([first, undo])
+    adapter = Scripted("a", {
+        "planner": AgentResult(success=True, text="Edit `app.py`."),
+        "coder": lambda r: next(steps)(r),
+        "reviewer": AgentResult(success=True, text="**Verdict** — APPROVE"),
+    })
+    stages = [resolved("planner", adapter, output="plan.md"),
+              resolved("coder", adapter, inputs=["plan.md"], edits=True),
+              resolved("reviewer", adapter, inputs=["diff.patch", "drift.md"], output="review.md")]
+    engine = PipelineEngine(manager, EchoTransport())
+    state = engine.execute("req", stages)
+    assert (manager.artifacts_dir(state.run_id) / "diff.patch").is_file()
+    engine.revise(state, stages, "undo it")
+    assert not (manager.artifacts_dir(state.run_id) / "diff.patch").exists()
+    assert not (manager.artifacts_dir(state.run_id) / "drift.md").exists()
+    assert "x = 1" not in adapter.calls[-1][1]  # the reviewer saw no stale diff

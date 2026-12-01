@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from ai_orchestrator.cli import render
@@ -25,8 +26,8 @@ def presets() -> None:
         table.add_column(column)
     for name, preset in available.items():
         table.add_row(
-            name, " → ".join(preset.stages), ", ".join(preset.enable) or "—",
-            preset.description or "—",
+            escape(name), escape(" → ".join(preset.stages)),
+            escape(", ".join(preset.enable)) or "—", escape(preset.description) or "—",
         )
     render.console.print(table)
     render.console.print(

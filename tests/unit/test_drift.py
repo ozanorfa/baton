@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ai_orchestrator.core.drift import changed_paths, drift_counts, drift_report, planned_paths
+from ai_orchestrator.core.drift import changed_paths, drift_report, planned_paths
 
 PATCH = (
     "diff --git a/lib/settings/toggle.dart b/lib/settings/toggle.dart\n+x\n"
@@ -31,7 +31,6 @@ def test_drift_report_lists_both_directions(tmp_path: Path) -> None:
     assert "planned paths changed: 1 of 2" in report
     assert "**planned but not changed** (1)" in report and "`lib/main.dart`" in report
     assert "**changed but not in the plan** (1)" in report and "`test/toggle_test.dart`" in report
-    assert drift_counts(report) == (1, 1)
 
 
 def test_basename_and_directory_mentions_match(tmp_path: Path) -> None:
@@ -39,10 +38,8 @@ def test_basename_and_directory_mentions_match(tmp_path: Path) -> None:
     plan = "Edit `toggle.dart`; add tests under `test/`."
     report = drift_report(plan, PATCH, tmp_path)
     assert "no drift" in report
-    assert drift_counts(report) == (0, 0)
 
 
 def test_plan_without_paths_says_so() -> None:
     report = drift_report("Make it faster.", PATCH)
     assert "nothing to compare" in report
-    assert drift_counts(report) is None

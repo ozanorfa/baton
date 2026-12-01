@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.config.loader import ConfigError, load_config
@@ -78,7 +79,7 @@ def learn(
             return
         for i, (lesson, source) in enumerate(lessons, start=1):
             origin = f" [dim]({source})[/dim]" if source else ""
-            render.console.print(f"{i:>2}. {lesson}{origin}", highlight=False)
+            render.console.print(f"{i:>2}. {escape(lesson)}{origin}", highlight=False)
         render.console.print(f"[dim]{path}[/dim]")
         return
 

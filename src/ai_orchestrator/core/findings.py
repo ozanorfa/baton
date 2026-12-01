@@ -19,13 +19,13 @@ _SEVERITY = re.compile(r"\b(blocker|major|minor)\b", re.IGNORECASE)
 
 # A finding starts a line: "F3 ·", "**F3**", "1.", "- 2)", "### F1 —" …
 _ITEM_START = re.compile(
-    r"^\s{0,6}(?:[-*]\s+)?(?:#{1,6}\s*)?(?:\*\*)?\s*(?:(F)(\d+)|(\d+)[.)])(?=[\s*:·—–-]|$)",
+    r"^\s*(?:[-*]\s+)?(?:#{1,6}\s*)?(?:\*\*)?\s*(?:(F)(\d+)|(\d+)[.)])(?=[\s*:·—–-]|$)",
     re.IGNORECASE,
 )
 _HEADING_WORDS = re.compile(r"[#*\d.)\s_:—–-]+")
 
-# Status words a re-review uses for an earlier finding (reviewer.md asks for these).
-STATUSES = ("fixed", "still open", "dispute accepted", "dispute rejected")
+# Status words a re-review uses for an earlier finding (reviewer.md asks for
+# "fixed", "still open", "dispute accepted", "dispute rejected").
 _STATUS = re.compile(
     r"\b(F\d+)\b[^\n]*?\b(not fixed|fixed|still open|dispute accepted|dispute rejected)\b",
     re.IGNORECASE,
@@ -142,18 +142,6 @@ def count_by_severity(findings: list[Finding]) -> dict[str, int]:
     return counts
 
 
-def previous_status(review: str) -> dict[str, str]:
-    """Finding ID → status from a re-review's *Previous findings* block."""
-    body = _section(review, "previous findings", ("new findings", "suggestions"))
-    if body is None:
-        # Some reviewers put the block inside Findings without its own heading level.
-        body = review.splitlines()
-    statuses: dict[str, str] = {}
-    for match in _STATUS.finditer("\n".join(body)):
-        statuses.setdefault(match.group(1).upper(), _status(match.group(2)))
-    return statuses
-
-
 def has_previous_block(review: str) -> bool:
     """Is this a re-review (does it carry a *Previous findings* block)?"""
     return _section(review, "previous findings", ("new findings", "suggestions")) is not None
@@ -218,13 +206,6 @@ def judgeable_findings(
             finding.real, finding.note = earlier[finding.id].real, earlier[finding.id].note
         result.append(finding)
     return result
-
-
-def status_counts(statuses: dict[str, str]) -> dict[str, int]:
-    counts = dict.fromkeys(STATUSES, 0)
-    for status in statuses.values():
-        counts[status] = counts.get(status, 0) + 1
-    return counts
 
 
 # -- the user's judgement (`batonai runs judge`) --------------------------------

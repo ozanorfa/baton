@@ -52,7 +52,9 @@ def render_config(loaded: LoadedConfig) -> None:
 
 
 def render_error(message: str) -> None:
-    error_console.print(message)
+    # Error text quotes user input and provider output; `[/…]` in it is Rich
+    # markup syntax and would raise MarkupError (or vanish) unescaped.
+    error_console.print(escape(message))
 
 
 COST_NOTE = (
@@ -234,7 +236,7 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             (i, s) for i, s in enumerate(state.stages, start=1)
             if s.status is StageStatus.FAILED
         )
-        error_console.print(f"\nstage {failed.name!r} failed: {failed.error}")
+        error_console.print(f"\nstage {failed.name!r} failed: {escape(failed.error or '')}")
         suffix = f".{failed.provider}" if failed.fallback_from else ""  # ADR-043
         stderr_file = run_dir / "logs" / f"{failed_idx:02d}-{failed.name}{suffix}.stderr"
         if stderr_file.is_file() and stderr_file.read_text(encoding="utf-8").strip():
@@ -327,7 +329,7 @@ def render_runs_list(rows) -> None:
         }.get(state.status.value, state.status.value)
         cost = f"${report.total_cost_usd:.2f}" if report.total_cost_usd is not None else "—"
         request = state.request if len(state.request) <= 48 else state.request[:45] + "…"
-        table.add_row(state.run_id, status, glyphs, cost, report.verdict or "—", request)
+        table.add_row(state.run_id, status, glyphs, cost, report.verdict or "—", escape(request))
     console.print(table)
     if any(report.total_cost_usd is not None for _, report in rows):
         console.print(COST_NOTE, style="dim")
@@ -435,7 +437,7 @@ def render_scan(state) -> None:
             last = state.last_run
             verdict = f" · {last.verdict}" if last.verdict else ""
             row(ok, "baton", f"ready · last run {_relative_age(last.created_at)}"
-                             f'{verdict} · "{last.request[:48]}"')
+                             f'{verdict} · "{escape(last.request[:48])}"')
             if last.status is RunStatus.PAUSED:  # ADR-039: a run is waiting for you
                 console.print(f"       [cyan]⏸ that run is paused — continue it with: "
                               f"batonai resume {last.run_id}[/cyan]")

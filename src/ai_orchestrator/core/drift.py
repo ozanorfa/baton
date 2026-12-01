@@ -125,17 +125,3 @@ def drift_report(plan: str, patch: str, project_dir: Path | None = None) -> str:
     if not untouched and not unplanned:
         lines.append("- no drift: every planned path changed, and nothing else did.")
     return "\n".join(lines) + "\n"
-
-
-def drift_counts(drift_md: str) -> tuple[int, int] | None:
-    """(planned-but-untouched, unplanned) parsed back from a drift.md, or None."""
-    if "nothing to compare" in drift_md:
-        return None
-    untouched = re.search(r"planned but not changed\*\* \((\d+)\)", drift_md)
-    unplanned = re.search(r"changed but not in the plan\*\* \((\d+)\)", drift_md)
-    if "planned paths changed" not in drift_md:
-        return None
-    return (
-        int(untouched.group(1)) if untouched else 0,
-        int(unplanned.group(1)) if unplanned else 0,
-    )

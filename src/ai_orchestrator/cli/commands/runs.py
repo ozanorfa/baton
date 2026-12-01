@@ -227,7 +227,7 @@ def export_runs(
     sev = " / ".join(SEVERITIES)
     typer.echo(
         "| run | request | status | wall s | tokens in/out | cost $ | verdict | "
-        f"findings ({sev}) | real | tests | files | +/- |"
+        f"findings raised ({sev}) | real | tests | files | +/- |"
     )
     typer.echo("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:

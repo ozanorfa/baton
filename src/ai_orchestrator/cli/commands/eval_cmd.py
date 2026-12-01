@@ -183,7 +183,7 @@ def _arm_cells(arm: ev.ArmResult) -> list[str]:
 
 
 HEADER = ("arm", "status", "tests", "diff", "tokens in/out", "cost", "time", "verdict",
-          "findings b/m/m", "commit as-is")
+          "raised b/m/m", "commit as-is")
 
 
 def _print_comparison(record: ev.EvalRecord) -> None:

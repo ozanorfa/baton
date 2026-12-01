@@ -757,6 +757,8 @@ Investigating further found a second real capability going unused: `agy` (the an
 
 **Amendment (2026-12-01): SIGTERM and SIGHUP.** Found live: `timeout` killing baton mid-stage left the provider running (it lives in its own session, by this ADR's own design) and `run.json` saying "running" — two dozen times in one afternoon. `timeout`, CI cancellation, IDE stop buttons and closed terminals send SIGTERM/SIGHUP, which Python handles by dying on the spot. `app.main()` now maps both to `KeyboardInterrupt`, so they take the Ctrl-C path above: the transport kills the tree, the stage is recorded FAILED, the CLI prints the resume line and exits 130. The MCP server stops its child `batonai run` with SIGTERM (not SIGKILL) for the same reason. Pinned by a test that sends SIGTERM to a real subprocess and checks the provider is gone.
 
+**Amendment (2026-12-01): change detection after a revert.** "Did this edit-stage change anything?" required the tree to be dirty afterwards. A revise that undid an earlier pass's edits leaves it clean — a real change — and was failed as the silent permission block. The check is now purely "is the diff different from the pre-stage baseline", and a pass that leaves the tree clean also drops the earlier pass's `diff.patch` and `drift.md`, so the Reviewer never reads a diff that no longer describes the tree.
+
 ## ADR-035 — Windows is a supported platform
 
 **Status:** Accepted · 2026-10-21 · **Implemented 2026-10-21** (verified by the CI matrix, not by a developer's Windows machine).
@@ -874,7 +876,7 @@ Once an edit-stage has changed the tree in a run (`diff.patch` exists), the base
 - **Disputes.** The Coder may list `F<n> — why` under *Disputed findings* instead of complying with a finding it believes is wrong; the Reviewer rules on each. This is the "team, not relay" exchange the project owner asked for in July — bounded to one round by the fix-loop's own bound.
 - **Judgement.** `batonai runs judge [<id>]` asks, per finding — every finding the run's reviews raised, including ones a fix pass has since fixed, merged with earlier judgements — whether it was real (or takes `--real F1,F3 --false F2`) and writes `judgement.json`; `runs export` gains a *real/judged* column, and the HTML report shows the judgement.
 
-On a re-review the counts mean *what is still wrong now*: new findings plus earlier ones marked `still open` or `dispute rejected` (severity from the status line, else from `previous_review.md`); a fixed finding never counts, and the old word count is never used on a re-review.
+Counts (`runs export`, `eval`) are the findings the run's reviews *raised* — every ID once, including one a fix pass has since fixed — because that is the "claimed" number `runs judge` measures "real" against, and a blocker the Reviewer caught is the pipeline's catch whether or not it is still open. What is still open after a re-review (earlier IDs marked `still open`, `not fixed` or `dispute rejected`, plus new ones) is tracked separately and drives the verdict; the old word count is used only for reviews with no itemised findings at all.
 
 **Trade-offs.** Parsing model-written markdown is best-effort; a reviewer that ignores the format degrades to "no structure found" and the old counting, never to a crash or a number presented as more than it is.
 

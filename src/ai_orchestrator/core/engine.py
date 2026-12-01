@@ -377,10 +377,11 @@ class PipelineEngine:
                     stderr_path.write_text(raw.stderr, encoding="utf-8")
                     result = adapter.parse(raw)
                 except KeyboardInterrupt:
-                    # Ctrl-C must leave a resumable run, not a corrupt one (T34).
+                    # Ctrl-C — or SIGTERM/SIGHUP, which the CLI maps to it — must
+                    # leave a resumable run, not a corrupt one (T34, ADR-034).
                     self._abort_stage(
                         state, record, log,
-                        "interrupted by user (Ctrl-C); continue with: "
+                        "interrupted (Ctrl-C or a stop signal); continue with: "
                         f"batonai resume {state.run_id}",
                     )
                     raise
@@ -441,11 +442,14 @@ class PipelineEngine:
                 # "Unchanged" = the working tree's diff is byte-identical to the
                 # pre-stage baseline (see above). A missing baseline (git
                 # unavailable) disables the check, exactly as before.
-                stage_changed = (
-                    snapshot is not None
-                    and snapshot.changed
-                    and (baseline is None or snapshot.patch != baseline.patch)
-                )
+                # Compared with the baseline whenever there is one: a pass that
+                # reverts an earlier pass's edits leaves a *clean* tree, and that
+                # is a change, not the silent permission block (found in the
+                # 0.3 final read — it failed such a revise as "no changes").
+                if baseline is not None and snapshot is not None:
+                    stage_changed = snapshot.patch != baseline.patch
+                else:
+                    stage_changed = snapshot is not None and snapshot.changed
                 if snapshot is not None and not stage_changed:
                     if NO_CHANGES_MARKER in result.text:
                         # A declared no-op (ADR-021): the stage explicitly said no
@@ -486,6 +490,15 @@ class PipelineEngine:
                         else:
                             self.run_manager.save_artifact(state, "drift.md", drift)
                             artifacts["drift.md"] = drift
+                elif snapshot is not None:
+                    # The tree is back to clean (a revise that undid everything):
+                    # an earlier pass's diff and drift must not reach the Reviewer
+                    # as if they described the tree now.
+                    for name in ("diff.patch", "drift.md"):
+                        artifacts.pop(name, None)
+                        (self.run_manager.artifacts_dir(state.run_id) / name).unlink(
+                            missing_ok=True
+                        )
 
             record.status = StageStatus.SUCCEEDED
             self.run_manager.save(state)

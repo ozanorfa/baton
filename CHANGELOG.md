@@ -69,6 +69,15 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
   addition to the three green CI checks.
 
 ### Fixed
+- Findings counts in `runs export` and `eval` are the findings a run's reviews
+  *raised* (including ones a fix pass fixed), so "real" is always measured
+  against them; what is still open is the verdict's job.
+- A revise that undoes earlier edits (leaving the tree clean) is no longer
+  failed as "no workspace changes", and the earlier pass's diff is no longer
+  shown to the Reviewer (both predate 0.3).
+- Text that looks like Rich markup (`[/]`) in a request, an error message, a
+  lesson or a preset description no longer crashes or vanishes — `runs list`
+  crashed on such a request (predates 0.3).
 - **SIGTERM / SIGHUP** (`timeout`, a cancelled CI job, an IDE's stop button, a
   closed terminal) now take the same path as Ctrl-C: the provider process tree
   is killed and the stage is recorded as failed. Before, baton died on the spot

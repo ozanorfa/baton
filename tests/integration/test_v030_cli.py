@@ -380,7 +380,7 @@ def test_markup_like_text_in_a_request_never_crashes(tmp_path, monkeypatch, fake
     first = runner.invoke(app, ["run", request], env=WIDE)
     assert first.exit_code == 1 and "MarkupError" not in repr(first.exception)
     run_id = next(iter(sorted((Path.cwd() / ".ai" / "runs").iterdir()))).name
-    for args in (["runs", "show", run_id], ["resume", run_id]):
+    for args in (["runs", "show", run_id], ["runs", "list"], ["resume", run_id]):
         result = runner.invoke(app, args, env=WIDE)
         assert result.exception is None or isinstance(result.exception, SystemExit), args
         assert "[/]" in result.output

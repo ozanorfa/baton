@@ -13,8 +13,8 @@ from pydantic import BaseModel
 from ai_orchestrator.core.findings import (
     SEVERITIES,
     count_by_severity,
-    current_findings,
     has_previous_block,
+    judgeable_findings,
 )
 from ai_orchestrator.core.models import RunState, StageStatus
 from ai_orchestrator.core.run_manager import RunManager
@@ -81,19 +81,17 @@ def test_result(report_text: str) -> str | None:
 
 
 def review_findings(review_text: str, previous_review: str | None = None) -> dict[str, int]:
-    """Count the Reviewer's findings by severity (ADR-036, ADR-041).
+    """The findings the run's reviews *raised*, by severity (ADR-036, ADR-041).
 
-    Pure. When the review lists findings as items (`F1 · major · …` or a
-    numbered list) each item counts once, by the first severity it names.
-    Otherwise it falls back to counting severity words in the `Findings`
-    section (up to `Suggestions`) — the 0.2 measurement, kept for reviews that
-    do not follow the item format. Either way it measures the artifact; it
-    never interprets it.
+    Pure. Every finding counts once, by its ID and the first severity it
+    names — including one a fix pass has since fixed: a blocker the Reviewer
+    caught is the pipeline's catch whether or not it is still open, and this
+    is the "claimed" number `runs judge` measures "real" against (so real can
+    never exceed claimed). What is still open after a re-review is the verdict's
+    job. Reviews without itemised findings fall back to counting severity words
+    in the `Findings` section (up to `Suggestions`) — the 0.2 measurement.
     """
-    # On a re-review (ADR-041) the count is what is still wrong now — new
-    # findings plus earlier ones still open — never a word count that would
-    # include the findings the review just marked fixed.
-    items = current_findings(review_text, previous_review)
+    items = judgeable_findings(review_text, previous_review)
     if items or has_previous_block(review_text):
         return count_by_severity(items)
     lower = review_text.lower()

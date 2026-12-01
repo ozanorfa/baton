@@ -4,11 +4,10 @@ from pathlib import Path
 
 from ai_orchestrator.core.findings import (
     count_by_severity,
+    current_findings,
     load_judgement,
     parse_findings,
-    previous_status,
     save_judgement,
-    status_counts,
 )
 from ai_orchestrator.core.reporter import review_findings
 
@@ -53,9 +52,8 @@ def test_counts_each_item_once_by_its_own_severity() -> None:
 
 def test_re_review_separates_previous_status_from_new_findings() -> None:
     assert [f.id for f in parse_findings(RE_REVIEW)] == ["F3"]
-    statuses = previous_status(RE_REVIEW)
-    assert statuses == {"F1": "fixed", "F2": "dispute accepted"}
-    assert status_counts(statuses)["fixed"] == 1
+    # F1 fixed and F2's dispute accepted: neither is open; only the new F3 is
+    assert [f.id for f in current_findings(RE_REVIEW)] == ["F3"]
 
 
 def test_none_and_missing_sections_yield_no_findings() -> None:
@@ -97,15 +95,20 @@ def test_numbered_steps_inside_an_id_finding_stay_part_of_it() -> None:
 
 
 def test_not_fixed_is_still_open() -> None:
+    previous = "## Findings\nF1 · blocker · a.py — crash\nF2 · minor · b.py\n## Suggestions\n"
     review = "**Previous findings**\n- F1 — not fixed: still crashes\n- F2 — fixed\n"
-    assert previous_status(review) == {"F1": "still open", "F2": "fixed"}
+    open_now = current_findings(review, previous)
+    assert [(f.id, f.severity) for f in open_now] == [("F1", "blocker")]
+
+
+def test_a_first_review_mentioning_fixed_is_not_a_status_report() -> None:
+    review = "## Findings\nF1 · major · a.py — the bug fixed in 1.2 is back\n## Suggestions\n"
+    assert [f.id for f in current_findings(review)] == ["F1"]
 
 
 def test_previous_block_written_as_a_list_item_is_recognised() -> None:
     """Final review: `- **Previous findings**` (a bullet) was not seen as the
     re-review block, so fixed findings were counted as still open."""
-    from ai_orchestrator.core.findings import current_findings
-
     previous = (
         "## Findings\nF1 · blocker · a.py — crash\nF2 · major · b.py — slow\n## Suggestions\n"
     )
@@ -114,8 +117,8 @@ def test_previous_block_written_as_a_list_item_is_recognised() -> None:
         "   - **Previous findings**\n     - F1 — fixed\n     - F2 · major — not fixed: still slow\n"
         "   - **New findings**\n     - None\n## Suggestions\n"
     )
-    assert [f.id for f in current_findings(review, previous)] == ["F2"]
-    assert review_findings(review, previous) == {"blocker": 0, "major": 1, "minor": 0}
+    assert [f.id for f in current_findings(review, previous)] == ["F2"]  # F1 read as fixed
+    assert review_findings(review, previous) == {"blocker": 1, "major": 1, "minor": 0}
 
 
 def test_judgeable_findings_keep_what_the_fix_pass_fixed_and_earlier_judgements() -> None:
@@ -132,11 +135,12 @@ def test_judgeable_findings_keep_what_the_fix_pass_fixed_and_earlier_judgements(
     assert found[0].real is True and "crash" in found[1].text
 
 
-def test_re_review_counts_what_is_still_wrong_now() -> None:
-    """Review finding: with "New findings: None" the count fell back to word
-    counting and included the finding the re-review had just marked fixed."""
-    from ai_orchestrator.core.findings import current_findings
-
+def test_re_review_counts_every_finding_raised_and_tracks_what_is_open() -> None:
+    """The count is what the run's reviews *raised* (the number "real" is
+    judged against); what is still open is tracked separately. Before, a
+    re-review with "New findings: None" fell back to word counting, and later
+    counted only open findings — so a blocker the fix pass fixed vanished from
+    the evaluation while `runs judge` still counted it as real."""
     previous = (
         "## Findings\nF1 · blocker · a.py — crash\nF2 · major · b.py — slow\n## Suggestions\n"
     )
@@ -144,11 +148,12 @@ def test_re_review_counts_what_is_still_wrong_now() -> None:
         "## Verdict\nNEEDS WORK\n## Findings\n**Previous findings**\n"
         "- F1 — still open: still crashes\n- F2 — fixed\n**New findings**\nNone\n## Suggestions\n"
     )
-    assert review_findings(nothing_new, previous) == {"blocker": 1, "major": 0, "minor": 0}
-    assert [f.id for f in current_findings(nothing_new, previous)] == ["F1"]
+    assert review_findings(nothing_new, previous) == {"blocker": 1, "major": 1, "minor": 0}
+    assert [f.id for f in current_findings(nothing_new, previous)] == ["F1"]  # open now
 
     one_new = nothing_new.replace("None\n", "F3 · minor · c.py — typo\n")
-    assert review_findings(one_new, previous) == {"blocker": 1, "major": 0, "minor": 1}
+    assert review_findings(one_new, previous) == {"blocker": 1, "major": 1, "minor": 1}
 
     all_fixed = nothing_new.replace("still open: still crashes", "fixed")
-    assert review_findings(all_fixed, previous) == {"blocker": 0, "major": 0, "minor": 0}
+    assert review_findings(all_fixed, previous) == {"blocker": 1, "major": 1, "minor": 0}
+    assert current_findings(all_fixed, previous) == []  # nothing open any more
