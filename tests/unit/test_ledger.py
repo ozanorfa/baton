@@ -74,3 +74,17 @@ def test_zero_token_providers_are_not_quota_pools(tmp_path: Path) -> None:
                                     provider="testrunner", started_at=NOW, finished_at=NOW))
     ledger.record_run(state, since=NOW - timedelta(minutes=1))
     assert "testrunner" not in {e.provider for e in ledger.read_ledger()}
+
+
+def test_eval_calls_are_filed_under_the_project_not_the_clone(tmp_path: Path) -> None:
+    """Final review: the eval's pipeline arm ran in a temp clone and its calls
+    were filed there, invisible to `usage --here`."""
+    clone = tmp_path / "clone"
+    with ledger.attribute_to(tmp_path / "project", "eval"):
+        ledger.record_run(_state(clone, NOW), since=NOW - timedelta(minutes=1))
+        ledger.record_call(clone, "review", "codex", AgentResult(success=True))
+    entries = ledger.read_ledger()
+    assert {e.project for e in entries} == {str(tmp_path / "project")}
+    assert {e.kind for e in entries} == {"eval"}
+    ledger.record_call(clone, "review", "codex", AgentResult(success=True))  # outside: as is
+    assert ledger.read_ledger()[-1].project == str(clone)

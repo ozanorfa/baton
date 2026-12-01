@@ -290,7 +290,7 @@ def test_editor_that_cannot_start_falls_back_to_the_system_opener(monkeypatch, t
     opened = []
     monkeypatch.setenv("EDITOR", '"/no/such/editor" --wait')
     monkeypatch.delenv("VISUAL", raising=False)
-    monkeypatch.setattr(run_cmd.typer, "launch", lambda target: opened.append(target))
+    monkeypatch.setattr(run_cmd.typer, "launch", lambda target: opened.append(target) or 0)
     monkeypatch.setattr(run_cmd.typer, "prompt", lambda *a, **k: "")
     target = tmp_path / "plan.md"
     target.write_text("p", encoding="utf-8")
@@ -323,3 +323,57 @@ def test_batons_own_files_never_make_the_tree_dirty(tmp_path, monkeypatch, fake_
     (project / "mine.txt").write_text("the user's own edit", encoding="utf-8")
     warned = runner.invoke(app, ["run", f"go [[write@coder:b.py:x]] {APPROVE}"], env=WIDE)
     assert "not clean" in warned.output
+
+
+# -- final pre-PR review ----------------------------------------------------------------
+
+
+def test_fix_pass_survives_a_failure_after_the_reviewer(
+    tmp_path, monkeypatch, fake_registry
+) -> None:
+    """The fix pass was skipped when the resume started *after* the reviewer
+    (here: the publisher failed once after a NEEDS WORK review)."""
+    project = make_project(
+        tmp_path, monkeypatch, extra_roles="  publisher: {provider: fake, enabled: true}\n",
+        stages="[planner, coder, reviewer, publisher]",
+    )
+    request = ("go [[append@coder:a.py:x]] [[fail_once@publisher:boom]] "
+               "[[output@reviewer:**Verdict** — NEEDS WORK\n\n**Findings**\nF1 · blocker · a.py]]")
+    first = runner.invoke(app, ["run", "--fix-loop", request], env=WIDE)
+    assert first.exit_code == 1  # the publisher failed; no fix pass on a failed run
+    run_id = state_of(project)["run_id"]
+    resumed = runner.invoke(app, ["resume", run_id], env=WIDE)
+    assert "running one fix pass" in resumed.output, resumed.output
+    assert state_of(project)["fix_passes"] == 1
+
+
+def test_revise_refuses_a_paused_run(tmp_path, monkeypatch, fake_registry) -> None:
+    project = make_project(tmp_path, monkeypatch)
+    runner.invoke(app, ["run", "--with-tester", "--pause-after", "planner", "go"], env=WIDE)
+    run_id = state_of(project)["run_id"]
+    result = runner.invoke(app, ["revise", "do it differently"], env=WIDE)
+    assert result.exit_code == 2
+    assert f"batonai resume {run_id}" in result.output
+    assert state_of(project)["status"] == "paused"  # untouched
+
+
+def test_markup_like_text_in_a_request_never_crashes(tmp_path, monkeypatch, fake_registry) -> None:
+    """`[/]` in a request (or in a review folded into it by a fix pass) is Rich
+    markup syntax; printed unescaped it raised MarkupError."""
+    make_project(tmp_path, monkeypatch)
+    request = "fix the [/] parser [bold] [[fail@coder:nope]]"
+    first = runner.invoke(app, ["run", request], env=WIDE)
+    assert first.exit_code == 1 and "MarkupError" not in repr(first.exception)
+    run_id = next(iter(sorted((Path.cwd() / ".ai" / "runs").iterdir()))).name
+    for args in (["runs", "show", run_id], ["resume", run_id]):
+        result = runner.invoke(app, args, env=WIDE)
+        assert result.exception is None or isinstance(result.exception, SystemExit), args
+        assert "[/]" in result.output
+
+
+def test_a_green_baseline_in_a_test_first_run_is_not_called_expected() -> None:
+    from ai_orchestrator.cli.render import _tests_line
+
+    assert "expected" in _tests_line("FAILED", "PASSED", tests_first=True)
+    assert "expected" not in _tests_line("PASSED", "PASSED", tests_first=True)
+    assert "expected" not in _tests_line("FAILED", "PASSED", tests_first=False)

@@ -69,6 +69,23 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
   addition to the three green CI checks.
 
 ### Fixed
+- **SIGTERM / SIGHUP** (`timeout`, a cancelled CI job, an IDE's stop button, a
+  closed terminal) now take the same path as Ctrl-C: the provider process tree
+  is killed and the stage is recorded as failed. Before, baton died on the spot
+  while the provider CLIs kept running and the run stayed "running".
+- Windows: opening a file (`--pause-after` → edit, `runs show --open`) used
+  `start`, which is not a program — it silently did nothing; `$EDITOR`,
+  `eval run --setup` and the guard's fallback hook command now resolve and
+  quote commands the Windows way; files meant to be committed
+  (`.ai/lessons.md`, `.claude/settings*.json`) are written with LF endings;
+  eval clones no longer hard-link the user's git objects.
+- `resume` runs a run's unused fix pass even when it restarts *after* the
+  reviewer; `revise` refuses a paused run (use `resume`); re-reviews written as
+  `- **Previous findings**` or saying "not fixed" are read correctly;
+  `runs judge` offers every finding a run raised, including ones its fix pass
+  fixed, and keeps earlier judgements; request text that looks like Rich markup
+  no longer crashes `resume`, `revise`, `runs show` or `eval`; eval's pipeline
+  calls count toward `usage --here`.
 - Found in live runs: a red test suite after the change is now always a
   blocking review finding, even when the request caused it, and the summary no
   longer claims two failing runs failed "the same way" (a test-first run's

@@ -10,7 +10,12 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from ai_orchestrator.core.findings import count_by_severity, current_findings, has_previous_block
+from ai_orchestrator.core.findings import (
+    SEVERITIES,
+    count_by_severity,
+    current_findings,
+    has_previous_block,
+)
 from ai_orchestrator.core.models import RunState, StageStatus
 from ai_orchestrator.core.run_manager import RunManager
 
@@ -63,7 +68,6 @@ class Report(BaseModel):
     stages: list[StageReport]
 
 
-SEVERITIES = ("blocker", "major", "minor")
 _SEVERITY_PATTERN = re.compile(r"\b(blocker|major|minor)\b", re.IGNORECASE)
 
 

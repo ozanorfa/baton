@@ -96,9 +96,40 @@ def test_numbered_steps_inside_an_id_finding_stay_part_of_it() -> None:
     assert "submit an empty form" in findings[0].text
 
 
-def test_not_fixed_is_not_fixed() -> None:
+def test_not_fixed_is_still_open() -> None:
     review = "**Previous findings**\n- F1 — not fixed: still crashes\n- F2 — fixed\n"
-    assert previous_status(review) == {"F2": "fixed"}
+    assert previous_status(review) == {"F1": "still open", "F2": "fixed"}
+
+
+def test_previous_block_written_as_a_list_item_is_recognised() -> None:
+    """Final review: `- **Previous findings**` (a bullet) was not seen as the
+    re-review block, so fixed findings were counted as still open."""
+    from ai_orchestrator.core.findings import current_findings
+
+    previous = (
+        "## Findings\nF1 · blocker · a.py — crash\nF2 · major · b.py — slow\n## Suggestions\n"
+    )
+    review = (
+        "## Verdict\nAPPROVE\n## Findings\n"
+        "   - **Previous findings**\n     - F1 — fixed\n     - F2 · major — not fixed: still slow\n"
+        "   - **New findings**\n     - None\n## Suggestions\n"
+    )
+    assert [f.id for f in current_findings(review, previous)] == ["F2"]
+    assert review_findings(review, previous) == {"blocker": 0, "major": 1, "minor": 0}
+
+
+def test_judgeable_findings_keep_what_the_fix_pass_fixed_and_earlier_judgements() -> None:
+    """Final review: after a successful fix pass the reviewer's real catches
+    could no longer be judged, and re-judging erased earlier judgements."""
+    from ai_orchestrator.core.findings import Finding, judgeable_findings
+
+    previous = "## Findings\nF1 · blocker · a.py — crash\n## Suggestions\n"
+    review = ("## Findings\n**Previous findings**\n- F1 — fixed\n**New findings**\n"
+              "F2 · minor · c.py — typo\n## Suggestions\n")
+    older = [Finding(id="F0", severity="major", text="from an older review", real=True)]
+    found = judgeable_findings(review, previous, older)
+    assert [f.id for f in found] == ["F0", "F1", "F2"]
+    assert found[0].real is True and "crash" in found[1].text
 
 
 def test_re_review_counts_what_is_still_wrong_now() -> None:

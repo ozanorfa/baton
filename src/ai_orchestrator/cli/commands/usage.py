@@ -1,6 +1,7 @@
 """`batonai usage` — what each quota pool has spent, across projects (ADR-044)."""
 
 import json
+import os
 from pathlib import Path
 
 import typer
@@ -23,6 +24,10 @@ def _project_states(project_dir: Path) -> list:
     return states
 
 
+def _path_key(path: Path) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
 def usage(
     here: bool = typer.Option(False, "--here", help="Only calls made in this project."),
     fmt: str = typer.Option("table", "--format", help="table or json."),
@@ -31,7 +36,10 @@ def usage(
     project_dir = Path.cwd()
     entries = ledger.with_project_history(ledger.read_ledger(), _project_states(project_dir))
     if here:
-        entries = [e for e in entries if e.project == str(project_dir)]
+        # The guard records the root git reports; a pipeline records the cwd as
+        # typed — on Windows those differ in case and short (8.3) names.
+        here_key = _path_key(project_dir)
+        entries = [e for e in entries if _path_key(Path(e.project)) == here_key]
     summary = ledger.summarize(entries)
 
     if fmt == "json":

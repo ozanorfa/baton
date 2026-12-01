@@ -12,6 +12,9 @@ with empty token fields, and the report says how many calls had no numbers.
 """
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -46,6 +49,30 @@ class Entry:
     @property
     def key(self) -> tuple:
         return (self.run_id, self.stage, self.ts, self.provider)
+
+
+# `batonai eval` runs the pipeline in a throwaway clone: without this, its
+# calls would be filed under a temp path as "pipeline" and vanish from
+# `usage --here` (ADR-045).
+_ATTRIBUTION: ContextVar[tuple[str, str] | None] = ContextVar("ledger_attribution", default=None)
+
+
+@contextmanager
+def attribute_to(project_dir: Path, kind: str) -> Iterator[None]:
+    """Record every call made inside the block under this project and kind."""
+    token = _ATTRIBUTION.set((str(project_dir), kind))
+    try:
+        yield
+    finally:
+        _ATTRIBUTION.reset(token)
+
+
+def _attributed(entries: list["Entry"]) -> list["Entry"]:
+    override = _ATTRIBUTION.get()
+    if override is not None:
+        for entry in entries:
+            entry.project, entry.kind = override
+    return entries
 
 
 def ledger_path() -> Path:
@@ -98,7 +125,7 @@ def _stage_entries(state: RunState, since: datetime | None) -> list[Entry]:
 
 def record_run(state: RunState, since: datetime) -> None:
     """Append the stages of `state` that finished at or after `since`."""
-    _append(_stage_entries(state, since))
+    _append(_attributed(_stage_entries(state, since)))
 
 
 def record_call(
@@ -107,7 +134,7 @@ def record_call(
 ) -> None:
     """Append one pipeline-free call (`review`, `ask`, the guard, an eval arm)."""
     usage = result.usage
-    _append([
+    _append(_attributed([
         Entry(
             ts=datetime.now(UTC).isoformat(),
             project=str(project_dir),
@@ -118,7 +145,7 @@ def record_call(
             cost_usd=usage.cost_usd if usage else None,
             duration_s=duration_s,
         )
-    ])
+    ]))
 
 
 def read_ledger(path: Path | None = None) -> list[Entry]:

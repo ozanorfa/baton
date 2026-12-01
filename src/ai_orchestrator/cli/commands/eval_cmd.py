@@ -13,7 +13,6 @@ never touched. Afterwards the project's tests run in both clones, and you see
 the two diffs as X and Y without knowing which arm wrote which.
 """
 
-import shlex
 import shutil
 import subprocess
 import sys
@@ -24,10 +23,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.cli.commands import _shared as shared
 from ai_orchestrator.cli.commands.review import ReviewError, perform_review
+from ai_orchestrator.cli.opener import split_command
 from ai_orchestrator.core import evaluation as ev
 from ai_orchestrator.core import ledger
 from ai_orchestrator.core.models import AgentRequest
@@ -41,6 +42,7 @@ from ai_orchestrator.core.reporter import (
 from ai_orchestrator.core.workspace import snapshot_changes
 from ai_orchestrator.providers import load_all
 from ai_orchestrator.providers.testrunner import TestRunnerAdapter
+from ai_orchestrator.transport.base import Invocation
 from ai_orchestrator.transport.headless import HeadlessTransport
 
 eval_app = typer.Typer(
@@ -70,16 +72,17 @@ def _run_tests(clone: Path, command: str | None, transport: HeadlessTransport, o
     return test_result(result.text) if result.success else None
 
 
-def _run_setup(clone: Path, setup: str) -> None:
-    proc = subprocess.run(
-        shlex.split(setup, posix=sys.platform != "win32"), cwd=clone, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=1800, shell=False,
-    )
-    if proc.returncode != 0:
-        tail = (proc.stdout + proc.stderr).strip()[-1500:]
-        raise RuntimeError(
-            f"setup command failed in {clone.name} (exit {proc.returncode}):\n{tail}"
-        )
+def _run_setup(clone: Path, setup: str, transport: HeadlessTransport) -> None:
+    """The user's setup command in a clone, through the transport: resolved on
+    PATH (npm/flutter are .cmd shims on Windows) and killed as a tree on timeout."""
+    argv = split_command(setup)
+    if not argv:
+        raise RuntimeError("--setup is empty")
+    raw = transport.run(Invocation(argv=argv, stdin="", workdir=clone, timeout_s=1800))
+    if not raw.ok:
+        tail = (raw.stdout + raw.stderr).strip()[-1500:]
+        reason = raw.error or f"exit {raw.exit_code}"
+        raise RuntimeError(f"setup command failed in the {clone.name} clone ({reason}):\n{tail}")
 
 
 def _single_arm(
@@ -114,7 +117,8 @@ def _single_arm(
 
 
 def _baton_arm(
-    clone: Path, request: str, out_dir: Path, transport: HeadlessTransport, with_tester: bool,
+    project_dir: Path, clone: Path, request: str, out_dir: Path, transport: HeadlessTransport,
+    with_tester: bool,
 ) -> ev.ArmResult:
     arm = ev.ArmResult(arm="baton")
     probe = shared.load_config_or_exit(clone, {})
@@ -129,9 +133,10 @@ def _baton_arm(
     render.render_run_header(request, resolved)
     engine, manager = shared.build_engine(clone, loaded, transport)
     started = time.monotonic()
-    state = shared.drive(lambda: engine.execute(request, resolved, fix_loop=True), manager)
-    report = save_report(state, manager)
-    state, report = shared.fix_loop(engine, state, resolved, manager, report, loaded)
+    with ledger.attribute_to(project_dir, "eval"):
+        state = shared.drive(lambda: engine.execute(request, resolved, fix_loop=True), manager)
+        report = save_report(state, manager)
+        state, report = shared.fix_loop(engine, state, resolved, manager, report, loaded)
     arm.wall_s = round(time.monotonic() - started, 1)
     arm.ok = shared.exit_code_for(state) == 0
     arm.run_id = state.run_id
@@ -226,7 +231,7 @@ def _judge(directory: Path, record: ev.EvalRecord, prefer: str | None,
         )
         return
     if prefer is None:
-        render.console.print(f"\n[bold]Blind judgement[/bold] — {record.request}")
+        render.console.print(f"\n[bold]Blind judgement[/bold] — {escape(record.request)}")
         for label in ("X", "Y"):
             arm = record.arms[record.blind[label]]
             diff = f"{arm.files} files, +{arm.added}/-{arm.removed}" if arm.files is not None \
@@ -296,7 +301,9 @@ def run_eval(
     out_dir.mkdir()
     workspace = Path(tempfile.mkdtemp(prefix=f"batonai-eval-{record.eval_id}-"))
     clones = {name: workspace / name for name in ev.ARMS}
-    render.console.print(f"[bold]eval {record.eval_id}[/bold] · base {commit[:12]} · {request}")
+    render.console.print(
+        f"[bold]eval {record.eval_id}[/bold] · base {commit[:12]} · {escape(request)}"
+    )
     try:
         for name, clone in clones.items():
             ev.make_clone(project_dir, clone, commit)
@@ -304,7 +311,7 @@ def run_eval(
                 ev.copy_baton_files(project_dir, clone, loaded.config.context.lessons)
             if setup:
                 render.console.print(f"[dim]setup in {name} clone: {setup}[/dim]")
-                _run_setup(clone, setup)
+                _run_setup(clone, setup, transport)
 
         render.console.print("\n[bold]arm 1/2 — single session[/bold]")
         record.arms["single"] = _single_arm(
@@ -312,7 +319,7 @@ def run_eval(
         )
         render.console.print("\n[bold]arm 2/2 — baton pipeline[/bold]")
         record.arms["baton"] = _baton_arm(
-            clones["baton"], request, out_dir, transport, with_tester
+            project_dir, clones["baton"], request, out_dir, transport, with_tester
         )
 
         test_command = loaded.config.providers.get("testrunner")
@@ -334,7 +341,9 @@ def run_eval(
             patch = (out_dir / f"{record.label_of('single')}.patch").read_text(encoding="utf-8")
             if patch.strip():
                 try:
-                    with render.console.status("reviewer reading the single session's diff…"):
+                    with render.console.status(
+                        "reviewer reading the single session's diff…"
+                    ), ledger.attribute_to(project_dir, "eval"):
                         outcome = perform_review(
                             clones["single"], f"{SINGLE_REVIEW_FOCUS}\n\n{request}",
                             kind="eval", patch=patch,
@@ -348,11 +357,21 @@ def run_eval(
                     render.console.print(f"[yellow]single-arm review skipped: {exc}[/yellow]")
 
         ev.save_record(out_dir, record)
+    except (RuntimeError, OSError) as exc:  # a clone or the setup command failed
+        render.render_error(f"eval {record.eval_id} stopped: {exc}")
+        raise typer.Exit(code=shared.EXIT_USAGE) from exc
     finally:
         if keep:
             render.console.print(f"[dim]clones kept: {workspace}[/dim]")
         else:
-            ev.remove_tree(workspace)
+            try:
+                ev.remove_tree(workspace)
+            except OSError as exc:
+                # e.g. a file still held open on Windows — never hide the result for it
+                render.console.print(
+                    f"[yellow]could not remove the temporary clones ({exc}); "
+                    f"delete {workspace} by hand[/yellow]"
+                )
 
     _judge(out_dir, record, None, None, None)
     if record.preferred:

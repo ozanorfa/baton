@@ -109,12 +109,24 @@ def _cli(project_dir: Path, *args: str, timeout_s: int | None = None) -> str:
     and killing the child here would orphan the provider processes it started
     in their own sessions (and leave its run.json saying "running")."""
     env = {**os.environ, "COLUMNS": "120", "NO_COLOR": "1"}
-    proc = subprocess.run(
+    proc = subprocess.Popen(
         [sys.executable, "-m", "ai_orchestrator", *args], cwd=project_dir, env=env,
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-        errors="replace", timeout=timeout_s, shell=False,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", shell=False,
     )
-    output = _ANSI.sub("", proc.stdout + proc.stderr).strip()
+    try:
+        stdout, _ = proc.communicate(timeout=timeout_s)
+    except BaseException:
+        # The server is shutting down (the client closed it) or timed out:
+        # SIGTERM lets the child batonai kill its own provider tree and record
+        # the run as failed; SIGKILL would orphan both.
+        proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
+    output = _ANSI.sub("", stdout).strip()
     if proc.returncode not in (0, 1):  # 1 = a stage failed: still a result worth reading
         raise ToolError(output or f"batonai exited with {proc.returncode}")
     return output
@@ -268,6 +280,8 @@ def serve(stdin: TextIO, stdout: TextIO, default_dir: Path) -> None:
 
 
 def main(default_dir: Path | None = None) -> None:
+    # `batonai mcp` goes through app.main(), whose SIGTERM handler raises
+    # KeyboardInterrupt — so a client stopping the server reaches _cli's cleanup.
     protocol_out = sys.stdout
     sys.stdout = sys.stderr  # nothing but protocol messages may reach the real stdout
     serve(sys.stdin, protocol_out, default_dir or Path.cwd())

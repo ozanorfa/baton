@@ -235,7 +235,8 @@ def render_run_summary(state: RunState, run_dir: Path, report=None) -> None:
             if s.status is StageStatus.FAILED
         )
         error_console.print(f"\nstage {failed.name!r} failed: {failed.error}")
-        stderr_file = run_dir / "logs" / f"{failed_idx:02d}-{failed.name}.stderr"
+        suffix = f".{failed.provider}" if failed.fallback_from else ""  # ADR-043
+        stderr_file = run_dir / "logs" / f"{failed_idx:02d}-{failed.name}{suffix}.stderr"
         if stderr_file.is_file() and stderr_file.read_text(encoding="utf-8").strip():
             console.print(f"raw stderr:  {stderr_file}")
         console.print(f"run detail:  {run_dir}")
@@ -293,7 +294,12 @@ def _tests_line(before: str | None, after: str, tests_first: bool = False) -> st
 
     if before is None:
         return mark(after)
-    expected = " [dim](expected: tests written first)[/dim]" if tests_first else ""
+    # Only a *red* baseline is expected in a test-first run; a green one means
+    # the new tests never failed, which deserves no reassuring label.
+    expected = (
+        " [dim](expected: tests written first)[/dim]"
+        if tests_first and before == "FAILED" else ""
+    )
     return f"{mark(before)} before{expected} → {mark(after)} after"
 
 

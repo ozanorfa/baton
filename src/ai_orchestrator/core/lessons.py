@@ -54,7 +54,9 @@ def add_lesson(project_dir: Path, relpath: str, text: str, source: str | None = 
     if current and not current.endswith("\n"):
         current += "\n"
     suffix = f" <!-- from {source} -->" if source else ""
-    path.write_text(current + f"- {text}{suffix}\n", encoding="utf-8")
+    # LF on every platform: the file is committed and shared (a CRLF rewrite
+    # on Windows would show every line as changed).
+    path.write_text(current + f"- {text}{suffix}\n", encoding="utf-8", newline="\n")
     return True
 
 

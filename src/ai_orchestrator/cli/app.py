@@ -8,6 +8,7 @@ before so scripts and CI are unaffected.
 """
 
 import contextlib
+import signal
 import sys
 import warnings
 
@@ -140,8 +141,31 @@ def _utf8_console() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _terminate_like_ctrl_c(signum, frame) -> None:
+    """SIGTERM/SIGHUP → the Ctrl-C path.
+
+    `timeout`, a CI job's cancel button, an IDE's stop button and a closed
+    terminal all send these, and Python's default is to die on the spot: the
+    provider CLIs (started in their own session, ADR-034) kept running and
+    editing files, and run.json kept saying "running". Raising KeyboardInterrupt
+    reuses the one cleanup path that already exists — the transport kills the
+    provider tree, the engine records the stage FAILED, the CLI prints how to
+    resume. Found live: two dozen runs left "running" by `timeout`.
+    """
+    raise KeyboardInterrupt
+
+
+def _install_signal_handlers() -> None:
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)  # SIGHUP does not exist on Windows
+        if sig is not None:
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                signal.signal(sig, _terminate_like_ctrl_c)
+
+
 def main() -> None:
     _utf8_console()
+    _install_signal_handlers()
     warnings.showwarning = _show_warning
     sys.argv = rewrite_argv(sys.argv)
     app()

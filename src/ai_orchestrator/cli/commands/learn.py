@@ -16,7 +16,7 @@ import typer
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.config.loader import ConfigError, load_config
-from ai_orchestrator.core.findings import Finding, load_judgement, parse_findings
+from ai_orchestrator.core.findings import Finding, judgeable_findings, load_judgement
 from ai_orchestrator.core.lessons import add_lesson, learned_sources, lessons_path, read_lessons
 from ai_orchestrator.core.run_manager import RunManager
 
@@ -46,9 +46,13 @@ def _candidates(manager: RunManager, run_id: str | None, learned: set[str]):
     if judged or not run_ids:
         pool = judged
     else:
-        # Nothing judged yet: offer the most recent review's findings as they are.
-        review = manager.artifacts_dir(run_ids[0]) / "review.md"
-        findings = parse_findings(review.read_text(encoding="utf-8")) if review.is_file() else []
+        # Nothing judged yet: offer every finding the latest run's reviews raised.
+        artifacts = manager.artifacts_dir(run_ids[0])
+        review, previous = artifacts / "review.md", artifacts / "previous_review.md"
+        findings = judgeable_findings(
+            review.read_text(encoding="utf-8"),
+            previous.read_text(encoding="utf-8") if previous.is_file() else None,
+        ) if review.is_file() else []
         pool = [(run_ids[0], f) for f in findings]
     return [(rid, f) for rid, f in pool if f"{rid} {f.id}" not in learned]
 

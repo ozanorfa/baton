@@ -4,10 +4,10 @@ reusing every artifact that already succeeded (T33)."""
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.cli.commands import _shared as shared
-from ai_orchestrator.core.models import utcnow
 from ai_orchestrator.core.reporter import save_report
 from ai_orchestrator.core.run_manager import RunManager
 from ai_orchestrator.transport.headless import HeadlessTransport
@@ -20,15 +20,15 @@ def resume(
     ),
     with_designer: bool = typer.Option(
         False, "--with-designer",
-        help="Keep the Designer stage enabled (pass again if the original run used it).",
+        help="Also enable the Designer stage (runs made with 0.3+ restore their own stages).",
     ),
     with_tester: bool = typer.Option(
         False, "--with-tester",
-        help="Keep the Tester stage enabled (pass again if the original run used it).",
+        help="Also enable the Tester stage (runs made with 0.3+ restore their own stages).",
     ),
     with_publisher: bool = typer.Option(
         False, "--with-publisher",
-        help="Keep the Publisher stage enabled (pass again if the original run used it).",
+        help="Also enable the Publisher stage (runs made with 0.3+ restore their own stages).",
     ),
     pause_after: str = typer.Option(
         None, "--pause-after", help="Stop again after this stage (ADR-039)."
@@ -60,10 +60,17 @@ def resume(
     resolved = shared.preflight_or_exit(loaded, transport)
     shared.check_same_pipeline(state, resolved, "resume")
     pause = shared.resolve_pause(loaded, resolved, pause_after) if pause_after else None
+    if pause is not None and from_stage is None:
+        record = next((s for s in state.stages if s.name == pause), None)
+        if record is not None and record.status.value == "succeeded":
+            render.render_error(
+                f"--pause-after {pause!r}: that stage already ran in run {state.run_id}; "
+                "nothing left to pause after (use --from to redo it)"
+            )
+            raise typer.Exit(code=shared.EXIT_USAGE)
 
-    render.console.print(f"[bold]resuming:[/bold] {state.request}")
+    render.console.print(f"[bold]resuming:[/bold] {escape(state.request)}")
     engine, manager = shared.build_engine(project_dir, loaded, transport)
-    resumed_at = utcnow()
     state = shared.drive(
         lambda: engine.resume(state, resolved, from_stage=from_stage, pause_after=pause),
         manager, run_id_hint=run_id,
@@ -72,13 +79,9 @@ def resume(
     render.render_run_summary(state, manager.run_dir(state.run_id), report)
 
     # ADR-023/039: a run started with the fix-loop keeps it across a pause or a
-    # failure — when the review happens during this resume, the one fix pass
-    # the run is entitled to (and has not used) runs here.
-    reviewed_now = any(
-        s.role == "reviewer" and s.finished_at is not None and s.finished_at >= resumed_at
-        for s in state.stages
-    )
-    if reviewed_now:
-        state, report = shared.fix_loop(engine, state, resolved, manager, report, loaded)
+    # failure — including one *after* the reviewer (a failed publisher, a pause
+    # after review). fix_loop() itself checks the verdict, the run's success and
+    # that the run's one fix pass is still unused.
+    state, report = shared.fix_loop(engine, state, resolved, manager, report, loaded)
     if shared.exit_code_for(state):
         raise typer.Exit(code=shared.exit_code_for(state))

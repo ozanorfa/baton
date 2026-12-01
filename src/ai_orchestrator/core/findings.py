@@ -27,9 +27,15 @@ _HEADING_WORDS = re.compile(r"[#*\d.)\s_:—–-]+")
 # Status words a re-review uses for an earlier finding (reviewer.md asks for these).
 STATUSES = ("fixed", "still open", "dispute accepted", "dispute rejected")
 _STATUS = re.compile(
-    r"\b(F\d+)\b[^\n]*?(?<!not )\b(fixed|still open|dispute accepted|dispute rejected)\b",
+    r"\b(F\d+)\b[^\n]*?\b(not fixed|fixed|still open|dispute accepted|dispute rejected)\b",
     re.IGNORECASE,
 )
+
+
+def _status(word: str) -> str:
+    """'not fixed' is how reviewers often say 'still open'."""
+    word = word.lower()
+    return "still open" if word == "not fixed" else word
 
 
 @dataclass
@@ -43,7 +49,11 @@ class Finding:
 
 # A line that reads as a heading: markdown `#`, a bold lead (`**Findings**`,
 # `3. **Findings**`), or a short plain label (`Suggestions:`).
-_HEADING_LINE = re.compile(r"^\s{0,3}(?:#{1,6}\s|\*\*|\d+\.\s*\*\*|[A-Za-z][A-Za-z ]{2,40}:?\s*$)")
+# A list marker and any indentation are allowed: reviewers write the re-review
+# block as "- **Previous findings**" as often as "### Previous findings".
+_HEADING_LINE = re.compile(
+    r"^\s*(?:[-*+]\s+)?(?:#{1,6}\s|\*\*|\d+\.\s*\*\*|[A-Za-z][A-Za-z ]{2,40}:?\s*$)"
+)
 
 
 def _heading_key(line: str) -> str:
@@ -140,7 +150,7 @@ def previous_status(review: str) -> dict[str, str]:
         body = review.splitlines()
     statuses: dict[str, str] = {}
     for match in _STATUS.finditer("\n".join(body)):
-        statuses.setdefault(match.group(1).upper(), match.group(2).lower())
+        statuses.setdefault(match.group(1).upper(), _status(match.group(2)))
     return statuses
 
 
@@ -166,7 +176,7 @@ def current_findings(review: str, previous_review: str | None = None) -> list[Fi
     known = {f.id for f in findings}
     for line in block:
         match = _STATUS.search(line)
-        if not match or match.group(2).lower() not in OPEN_STATUSES:
+        if not match or _status(match.group(2)) not in OPEN_STATUSES:
             continue
         finding_id = match.group(1).upper()
         if finding_id in known:
@@ -180,6 +190,34 @@ def current_findings(review: str, previous_review: str | None = None) -> list[Fi
             text=line.strip(),
         ))
     return findings
+
+
+def _id_number(finding: Finding) -> int:
+    digits = finding.id[1:]
+    return int(digits) if digits.isdigit() else 10**6
+
+
+def judgeable_findings(
+    review: str, previous_review: str | None = None, judged: list[Finding] | None = None
+) -> list[Finding]:
+    """Every finding this run's reviews have raised — not only the ones still
+    open. A finding the fix pass fixed was still a real catch (or a false
+    alarm), and that is exactly what ADR-036 counts. Earlier judgements of
+    findings from older reviews are kept, so re-judging never erases them."""
+    by_id: dict[str, Finding] = {f.id: f for f in judged or []}
+    for finding in parse_findings(previous_review or ""):
+        by_id[finding.id] = finding
+    for finding in parse_findings(review):  # new findings of the latest review
+        by_id[finding.id] = finding
+    for finding in current_findings(review, previous_review):
+        by_id.setdefault(finding.id, finding)  # still open, known only by status line
+    earlier = {f.id: f for f in judged or []}
+    result = []
+    for finding in sorted(by_id.values(), key=_id_number):
+        if finding.id in earlier:
+            finding.real, finding.note = earlier[finding.id].real, earlier[finding.id].note
+        result.append(finding)
+    return result
 
 
 def status_counts(statuses: dict[str, str]) -> dict[str, int]:

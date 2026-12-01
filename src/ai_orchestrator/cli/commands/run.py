@@ -2,7 +2,6 @@
 via the argv rewrite in app.main()."""
 
 import os
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -10,6 +9,7 @@ import typer
 
 from ai_orchestrator.cli import render
 from ai_orchestrator.cli.commands import _shared as shared
+from ai_orchestrator.cli.opener import edit_file, open_with_system
 from ai_orchestrator.core.models import RunStatus, StageStatus
 from ai_orchestrator.core.reporter import save_report
 from ai_orchestrator.core.workspace import EXCLUDE_PATHSPECS
@@ -147,20 +147,16 @@ def run(
 def _edit(path: Path) -> None:
     """$VISUAL / $EDITOR when set (blocking, like git), else the OS default app."""
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    problem = edit_file(path, editor) if editor else "no $EDITOR"
+    if problem is None:
+        return
     if editor:
-        # posix=False keeps Windows backslashes but also the quotes around
-        # "C:\Program Files\…" — strip those, or the launch fails.
-        argv = [part.strip('"') for part in shlex.split(editor, posix=os.name != "nt")]
-        try:
-            subprocess.run([*argv, str(path)], check=False)
-            return
-        except OSError as exc:
-            render.console.print(
-                f"[yellow]could not start the editor {editor!r} ({exc}) — "
-                "opening the file with the system default instead[/yellow]"
-            )
-    typer.launch(str(path))
-    typer.prompt("edit and save the file, then press Enter", default="", show_default=False)
+        render.console.print(f"[yellow]{problem} — trying the system default app[/yellow]")
+    if open_with_system(path):
+        typer.prompt("edit and save the file, then press Enter", default="", show_default=False)
+    else:
+        render.console.print(f"[yellow]could not open it — edit it yourself: {path}[/yellow]")
+        typer.prompt("then press Enter", default="", show_default=False)
 
 
 def _paused_prompt(state, engine, resolved, manager):

@@ -98,6 +98,10 @@ def _hook_command() -> str:
     commit); otherwise this interpreter, so a dev checkout still works."""
     if shutil.which("batonai"):
         return "batonai guard hook"
+    if os.name == "nt":
+        # shlex.quote's single quotes mean nothing to cmd.exe or PowerShell;
+        # double quotes around a forward-slash path work in all three shells.
+        return f'"{Path(sys.executable).as_posix()}" -m ai_orchestrator guard hook'
     return f"{shlex.quote(sys.executable)} -m ai_orchestrator guard hook"
 
 
@@ -132,7 +136,7 @@ def install(
     stop.append({"hooks": [{"type": "command", "command": _hook_command(),
                             "timeout": HOOK_TIMEOUT_S}]})
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8", newline="\n")
     _ensure_guard_dir(project_dir)
     render.console.print(f"[green]guard installed[/green] → {_shown(path, project_dir)}")
     render.console.print(
@@ -170,7 +174,7 @@ def uninstall() -> None:
             del settings["hooks"]["Stop"]
             if not settings["hooks"]:
                 del settings["hooks"]
-        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8", newline="\n")
         removed.append(_shown(path, project_dir))
     if removed:
         render.console.print("[green]guard removed[/green] from " + ", ".join(removed))

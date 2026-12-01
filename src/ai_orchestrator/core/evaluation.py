@@ -135,7 +135,12 @@ def head_commit(project_dir: Path) -> str | None:
 def make_clone(project_dir: Path, dest: Path, commit: str) -> None:
     """A private checkout of `commit`. Reads the user's repository, never writes
     to it: no worktree is registered, no branch or ref is created there."""
-    proc = _git(dest.parent, "clone", "--quiet", "--no-checkout", str(project_dir), str(dest))
+    # --no-hardlinks: a hard-linked object shares its read-only flag with the
+    # user's own .git/objects on NTFS, which remove_tree would then clear.
+    proc = _git(
+        dest.parent, "clone", "--quiet", "--no-checkout", "--no-hardlinks",
+        str(project_dir), str(dest),
+    )
     if proc.returncode != 0:
         raise RuntimeError(f"git clone failed: {proc.stderr.strip()}")
     proc = _git(dest, "checkout", "--quiet", "--detach", commit)

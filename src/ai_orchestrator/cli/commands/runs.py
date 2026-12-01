@@ -5,9 +5,11 @@ import sys
 from pathlib import Path
 
 import typer
+from rich.markup import escape
 
 from ai_orchestrator.cli import render
-from ai_orchestrator.core.findings import current_findings, load_judgement, save_judgement
+from ai_orchestrator.cli.opener import open_in_browser
+from ai_orchestrator.core.findings import judgeable_findings, load_judgement, save_judgement
 from ai_orchestrator.core.html_report import render_html
 from ai_orchestrator.core.reporter import SEVERITIES, build_report, diff_stats, review_findings
 from ai_orchestrator.core.run_manager import RunManager
@@ -55,7 +57,7 @@ def show_run(
     manager = RunManager(Path.cwd())
     state = _load_or_exit(manager, run_id)
     report = build_report(state, manager)
-    render.console.print(f"[bold]request:[/bold] {state.request}")
+    render.console.print(f"[bold]request:[/bold] {escape(state.request)}")
     render.render_run_summary(state, manager.run_dir(state.run_id), report)
     if html or open_it:
         artifacts_dir = manager.artifacts_dir(state.run_id)
@@ -67,8 +69,8 @@ def show_run(
         path = manager.run_dir(state.run_id) / "report.html"
         path.write_text(render_html(state, report, artifacts, judgement), encoding="utf-8")
         render.console.print(f"html report: {path}")
-        if open_it:
-            typer.launch(path.resolve().as_uri())
+        if open_it and not open_in_browser(path):
+            render.console.print("[yellow]no browser could be opened — open it yourself.[/yellow]")
 
 
 @runs_app.command("judge")
@@ -87,21 +89,19 @@ def judge_run(
         render.render_error(f"run {state.run_id} has no review.md — nothing to judge.")
         raise typer.Exit(code=2)
     previous_path = manager.artifacts_dir(state.run_id) / "previous_review.md"
-    findings = current_findings(
+    earlier = load_judgement(manager.run_dir(state.run_id))
+    # ADR-041: every finding the run's reviews raised — a finding the fix pass
+    # fixed is still a catch to count — merged with earlier judgements.
+    findings = judgeable_findings(
         review_path.read_text(encoding="utf-8"),
         previous_path.read_text(encoding="utf-8") if previous_path.is_file() else None,
+        earlier.findings if earlier else None,
     )
     if not findings:
         render.console.print(
             f"run {state.run_id}: the review lists no findings — nothing to judge."
         )
         return
-
-    previous = load_judgement(manager.run_dir(state.run_id))
-    earlier = {f.id: f for f in previous.findings} if previous else {}
-    for finding in findings:
-        if finding.id in earlier:
-            finding.real, finding.note = earlier[finding.id].real, earlier[finding.id].note
 
     def ids(value: str | None) -> set[str]:
         return {v.strip().upper() for v in (value or "").split(",") if v.strip()}
