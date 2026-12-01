@@ -1,6 +1,6 @@
 # Architecture — AI Coding Orchestrator
 
-**Status:** Living · updated 2026-10-21 · fully implemented, M0–M5 + post-MVP (ADR-017–034: opencode/deterministic/testrunner providers, `batonai revise`/`publish`/`review`, repowise code-health context, the `batonai` interactive front door and `setup` command, live progress notes, the ADR-034 hardening pass) — adapter table below reflects *verified* CLI behavior, not assumptions
+**Status:** Living · updated 2026-12-01 · fully implemented, M0–M5 + post-MVP (ADR-017–047: opencode/deterministic/testrunner providers, `batonai revise`/`publish`/`review`, repowise code-health context, the `batonai` interactive front door and `setup` command, live progress notes, the ADR-034 hardening pass, Windows, and the 0.3 set — baseline/test-first, drift, pause, presets, findings ledger, lessons, quota fallback, usage ledger, `eval`, `guard`, `mcp`) — adapter table below reflects *verified* CLI behavior, not assumptions
 **Related docs:** [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · [DECISIONS.md](DECISIONS.md) · [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) · [TASKS.md](TASKS.md) · [MVP.md](MVP.md)
 
 ---
@@ -71,6 +71,14 @@ Typer application, Rich for output. Thin by design: parses arguments, loads conf
 | `batonai publish` | Draft a commit message; `--commit`/`--push` to actually commit/push — the **only** command that ever runs git, and only on an explicit flag (ADR-020) |
 | `batonai config show` | Print merged effective configuration and its sources |
 | `batonai ask --role <role> "<prompt>"` | One-shot single-role invocation (debugging/utility) |
+| `batonai presets` / `--preset <name>` | Named stage lists per run — `quick`, `tdd`, or the project's own (ADR-040) |
+| `--pause-after <stage>` | Stop after a stage with the run PAUSED; `resume` continues from the (possibly edited) artifact (ADR-039) |
+| `batonai runs judge` / `runs show --html` | Record which review findings were real (ADR-041); a self-contained HTML page per run |
+| `batonai learn` | Keep a rule in `.ai/lessons.md`, read by every stage (ADR-042) |
+| `batonai usage` | Cross-project usage per provider from the local ledger (ADR-044) |
+| `batonai eval run/judge/list` | Single session vs pipeline on the same commit in throwaway clones, judged blind (ADR-045) |
+| `batonai guard install/uninstall/status` | The Reviewer as a Claude Code Stop hook (ADR-046) |
+| `batonai mcp` | baton as an MCP server on stdio (ADR-047) |
 
 ### 2.2 Pipeline Engine
 
@@ -103,6 +111,14 @@ for stage in pipeline.stages:                 # order comes from config, never r
 ```
 
 MVP semantics: **no retries, no escalation, no parallelism, no reordering.** A failed stage stops the run; the report tells the user exactly what to inspect and how to resume.
+
+**Bounded additions since the MVP — each decided by config, never by a model:**
+- *Pause* (ADR-039): `pause_after` ends the loop after the named stage succeeds, with the run `PAUSED`; `resume` re-enters at the next pending stage and reads artifacts from disk, so an edited artifact is the one that counts.
+- *Quota fallback* (ADR-043): a stage's candidates are its provider followed by `roles.<role>.fallback`; only a failure the adapter classifies as quota (`quota_exhausted`) moves to the next candidate. Every other failure is still fail-stop.
+- *Drift* (ADR-038): after an edit-stage saves `diff.patch`, the engine writes `drift.md` (plan-named paths vs changed paths) — a derived artifact, like the diff.
+- *Previous review* (ADR-041): `revise` saves the last `review.md` as `previous_review.md` before re-running.
+- *Session keys* (ADR-015): chains are kept per `(provider, allow_edits)`.
+- The one-pass fix-loop (ADR-023) stays outside the engine, in the CLI driver.
 
 *Implementation note:* the engine emits events to an optional live sink consumed by the CLI's progress rendering. Since M3, contracts live in `context/contracts.py` and prompts are assembled by `context/manager.py` as designed in §5.
 
@@ -233,7 +249,7 @@ Four layers, assembled per stage by the `ContextManager` — the single place wh
 | Layer | Content | Lifetime | Example |
 |---|---|---|---|
 | **Global** | Orchestrator conventions: output format rules, artifact expectations | Static | "Write your plan as markdown with numbered steps" |
-| **Project** | Tech stack, structure, conventions — from `.ai/project.md` (`batonai init`) | Per project | "Flutter 3.x app, Riverpod, feature-first layout" |
+| **Project** | Tech stack, structure, conventions — from `.ai/project.md` (`batonai init`) — plus the rules the user kept in `.ai/lessons.md` (`batonai learn`, ADR-042) | Per project | "Flutter 3.x app, Riverpod, feature-first layout" · "Validate input at the boundary" |
 | **Workspace** (ADR-013) | Deterministic maturity detection: *established* → capped repo map + docs index (README/docs/*.md) + read-first instruction; *greenfield* → propose-structure guidance. Documents are indexed, never inlined | Computed per run | "Project documents (read the relevant ones first): README.md — Habit App…" |
 | **Task** | The user request + accumulated stage artifacts *per input contract* | Per run | The request + `plan.md` |
 | **Agent** | Role definition and boundaries | Static per role | "You are the Reviewer. Do not rewrite code; report findings." |
@@ -244,8 +260,11 @@ Four layers, assembled per stage by the `ContextManager` — the single place wh
 |---|---|---|
 | Planner | request + Project | — |
 | Designer | request + Project + plan | — |
-| Coder | plan (+ design) + Project; explores the repo itself via its own tools | Planner transcript, request restatement |
-| Reviewer | plan + coder's change summary + `git diff` of the run | design detail, full file contents already in the diff |
+| Test writer (ADR-037, `tdd` preset) | plan (+ design) + Project | — |
+| Baseline (ADR-037) | nothing — zero-LLM, runs the test command before the Coder | — |
+| Coder | plan (+ design) (+ the test writer's `tests.md`) (+ `test_baseline.md`) + Project; explores the repo itself via its own tools | Planner transcript, request restatement |
+| Tester | — (zero-LLM, runs the test command after the Coder) | — |
+| Reviewer | plan + `tests.md` + coder's change summary + `git diff` of the run + `drift.md` + test baseline and report + `previous_review.md` on a re-review | design detail, full file contents already in the diff |
 
 Two structural token savers: the Coder is the only stage that touches the codebase directly (Claude Code explores with its own tools — the orchestrator never inlines source files into prompts), and downstream stages get **artifacts, not transcripts**.
 
@@ -257,14 +276,16 @@ Two structural token savers: the Coder is the only stage that touches the codeba
 - **Prompt audit** — the exact rendered prompt per stage in `prompts/`. Answers "why did the Coder do that?" and makes token spending inspectable.
 - Global (cross-run) logging stays out of MVP; the per-run directory is the unit of observability.
 
-## 7. Future: MCP Integration
+## 7. MCP Integration
 
-Two directions, both post-MVP, both compatible with this architecture:
+Two directions, both compatible with this architecture:
 
-1. **Orchestrator as MCP server** — expose `run_pipeline`, `get_run_status`, `list_runs` as MCP tools so IDEs/other agents can trigger pipelines. Sits beside the Typer CLI as a second thin entry layer over the same core — no core changes.
+1. **Orchestrator as MCP server** — *implemented 2026-12-01 (ADR-047)*: `batonai mcp` serves `baton_review`, `baton_run`, `baton_runs`, `baton_show_run` and `baton_usage` over stdio, with no new dependency. It sits beside the Typer CLI as a second thin entry layer — no core changes; `baton_run` runs a child `batonai` process so pipeline output can never reach the protocol stream.
 2. **MCP as context source** — the ContextManager gains MCP-backed context providers (issue trackers, docs) feeding the Project/Task layers. A new context source, not a new architecture.
 
-## 8. Future: Memory System
+## 8. Memory System
+
+*First form implemented 2026-12-01 (ADR-042):* `.ai/lessons.md`, a user-curated list of rules kept from reviews (`batonai learn`), read by every stage as part of the Project layer. The broader design below remains future work.
 
 Per-project persistent knowledge in `.ai/memory/`: decisions made in past runs, learned conventions, past review findings. Feeds the **Project** context layer (bounded, curated, summarized — never raw transcripts). Also enables "the Reviewer flagged this pattern before" continuity. Deliberately unimplemented until real usage shows which memories earn their token cost.
 

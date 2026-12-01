@@ -2,6 +2,8 @@
 
 Not decisions (those go in [DECISIONS.md](DECISIONS.md)); this is a holding pen for evaluated ideas we may build. Each entry records the conclusion *and the reasoning*, so a future session doesn't have to redo the evaluation.
 
+> **2026-12-01 note.** baton now has an MCP **server** (`batonai mcp`, ADR-047) — other tools can call baton. The repowise interface below needs the opposite, an MCP **client** inside baton, and stays parked.
+
 ## 2026-07-17 · Cutting paid-token usage without a local LLM
 
 **Context:** the pipeline's shallow tasks (Publisher, `batonai ask`) burn paid quota on work that doesn't need a frontier model. User rules out local LLMs (no Ollama). Evaluated: opencode, aider, repowise.

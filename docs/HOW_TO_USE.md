@@ -35,16 +35,17 @@ The two required rows must say `✓ healthy`; if one doesn't, fix that provider'
 ## 3. Install
 
 ```bash
-uv tool install batonai      # or: pipx install batonai
+uv tool install git+https://github.com/ozanorfa/baton      # or: pipx install git+https://github.com/ozanorfa/baton
 ```
+
+(batonai is not on PyPI yet, so install it straight from GitHub as above; once it is published, `uv tool install batonai` will do the same. A specific release: `uv tool install git+https://github.com/ozanorfa/baton@v0.2.0`.)
 
 This installs `batonai` as a command you can run from **any folder**. You need [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/) first — both install Python tools in their own isolated environments, so nothing touches your system Python. Later: `uv tool upgrade batonai` to update, `uv tool uninstall batonai` to remove.
 
 **On Windows:** install Python 3.12+ and `uv` (or `pipx`) the normal way, then the same command works in PowerShell or Windows Terminal — no WSL needed. Your user-level config lives at `%APPDATA%\batonai\config.yaml`. Everything baton itself does is tested on Windows in CI; the provider CLIs are the vendors' own programs, so run `batonai doctor` first and expect Claude Code and Codex (the default pipeline, which send the prompt over stdin) to be the safe choices. The optional Designer (`agy`) and Publisher (`opencode`) pass the prompt as a command-line argument, which on Windows goes through `cmd.exe` quoting — untested there; if a prompt with `%`, `^` or `"` misbehaves, that is why.
 
-Want the newest unreleased code, or to work on baton itself?
+Want to work on baton itself?
 ```bash
-uv tool install git+https://github.com/ozanorfa/baton          # latest main
 git clone https://github.com/ozanorfa/baton && cd baton && uv tool install --editable .   # hacking on it
 ```
 
@@ -159,6 +160,15 @@ The optional Publisher stage (and `batonai ask --role publisher`) is wired to **
 | `batonai revise "<correction>"` | Iterate on the **last** run without starting over — the Coder picks up its own session and applies your correction, then the Reviewer re-checks (see §8.1) |
 | `batonai review` | Send your current uncommitted changes to the Reviewer for a second opinion — no pipeline, changes nothing. `-m "focus on X"` to steer it |
 | `batonai publish` | Show a drafted commit message (no git). Add `--commit` to commit, `--push` to commit + push — the only command that touches git, and only when you ask (see §8.1) |
+| `batonai --preset quick "<request>"` | Run a named pipeline shape: `quick` skips planning (code → review), `tdd` writes failing tests first. `batonai presets` lists them (§8.2) |
+| `batonai --pause-after planner "<request>"` | Stop after the plan so you can read or edit it, then continue (§8.2) |
+| `batonai guard install` | Make the Reviewer a Claude Code hook: every turn you finish in Claude Code gets a second model's review (§8.3) |
+| `batonai eval run "<request>"` | Does the pipeline beat a single session *on your code*? Runs both on the same commit and lets you judge blind (§8.4) |
+| `batonai runs judge` | Mark each finding of the last review as real or not — the number that tells you whether the Reviewer earns its cost |
+| `batonai learn` | Keep a rule from a review ("validate input at the boundary"); every stage reads it from then on |
+| `batonai usage` | How much each quota pool (Claude, Codex, …) has spent in the last 5 h / 24 h / 7 days, across projects |
+| `batonai runs show <id> --html` | One run as a single HTML page — plan, diff, review, tests, costs — to share or attach |
+| `batonai mcp` | Serve baton as MCP tools so Claude Code or Codex can call it (§8.5) |
 
 ## 8.1 The "correct it, then ship it" flow
 
@@ -175,6 +185,46 @@ batonai publish --push                   # 4. happy? commit everything and push 
 `batonai revise` continues the **last** run: it reuses the plan and re-runs from the Coder, which resumes its own session and treats your correction as the next turn — then the Reviewer looks again. Repeat as many times as you like. When you're satisfied, `batonai publish` drafts the commit message and — only with `--commit`/`--push`, and only after you confirm — actually commits (`git add -A`) and pushes.
 
 **Want that first correction to happen automatically?** Add `--fix-loop` to the run: if the Reviewer's verdict comes back `NEEDS WORK` (a blocking problem), the tool runs **one** automatic fix pass — the same "re-run the Coder with the findings" that `batonai revise` does by hand — then stops. It's off by default (that extra pass costs quota); turn it on per run with `batonai --fix-loop "..."`, or per project with `pipeline: {fix_loop: true}` in `.ai/config.yaml`.
+
+## 8.2 Shaping a run: presets, pauses, tests before and after
+
+- **Presets** pick the stages for one run. `batonai --preset quick "rename the flag"` skips the Planner — code, then review — for changes too small to plan. `batonai --preset tdd "add a password strength meter"` runs test-first: a *test writer* (Codex) turns the plan's acceptance criteria into failing tests, your project's tests run to prove they fail, the Coder (Claude) makes them pass without weakening them, the tests run again, and the Reviewer checks it all. Add your own under `pipeline.presets` in `.ai/config.yaml`; `batonai presets` shows what you have.
+- **Pause after the plan.** `batonai --pause-after planner "<request>"` stops once the plan is written. In a terminal it asks right away — `e` opens the plan in your editor (`$EDITOR`), `c` continues, `s` stops; otherwise run `batonai resume <run-id>` when you're ready. Whatever the plan file says at that point is the plan the Coder gets.
+- **Tests before and after.** With `--with-tester`, your tests now run twice: once *before* the Coder (the baseline) and once after. A suite that was already failing is never blamed on the change, and the summary says what happened: `tests: ✗ failing before → ✓ passing after`.
+- **Plan vs. what changed.** After the Coder, the Reviewer gets a short `drift.md`: files the plan named that were never touched, and files that changed without being in the plan. A pointer, not a verdict.
+- **Disagreeing is allowed.** Findings are numbered (`F1 · blocker · …`). On a fix pass the Coder may *dispute* a finding by its ID instead of blindly complying, and the re-review rules on each one: fixed, still open, dispute accepted, dispute rejected.
+- **When a quota runs out.** Add `fallback: [codex]` to a role (`roles: {coder: {provider: claude, fallback: [codex]}}`): if Claude reports a usage limit mid-run, that stage moves to Codex instead of failing the run. Only quota/rate-limit errors trigger it.
+- **Resume remembers.** `batonai resume` and `batonai revise` rebuild the run exactly as it was started — its preset and optional stages — no flags to retype.
+
+## 8.3 The guard: a second opinion on every Claude Code turn
+
+If you mostly work in Claude Code directly, you don't need the pipeline to get baton's strongest feature — a *different* model reviewing what was just written:
+
+```bash
+cd your-project
+batonai guard install        # adds a Stop hook to .claude/settings.local.json (personal)
+claude                       # work as usual
+```
+
+Each time Claude finishes a turn with uncommitted changes, the guard sends the diff to your Reviewer (Codex by default). If the verdict is **NEEDS WORK**, Claude receives the findings and keeps going — told to fix them, or to say clearly why a finding is wrong. Anything else lets Claude stop, with a one-line note. It sends Claude back at most `guard.max_rounds` times per request (default 1), never reviews the same diff twice, and if anything on baton's side fails it simply lets the session stop. `batonai guard status` shows what it last said; reviews are kept in `.ai/guard/reviews/`. `--shared` installs it for the whole team (`.claude/settings.json`); `batonai guard uninstall` removes it.
+
+## 8.4 Measuring it on your own code
+
+The whole idea — two models in a pipeline beat one model alone — is a claim. `batonai eval` lets you test it on your project in one command:
+
+```bash
+batonai eval run --setup "npm ci" "add a dark-mode toggle that persists"
+```
+
+It clones your last commit twice (your working tree is never touched), gives the request to a **single** Claude session in one clone and to the **baton** pipeline in the other, runs your tests in both, then shows you the two diffs as **X** and **Y** — you judge which you'd commit without knowing which is which. `--review-single` also asks the Reviewer about the single session's diff: would a second model have caught something it shipped? `batonai eval list` prints the results table for [EVALUATION.md](EVALUATION.md). After an ordinary run, `batonai runs judge` records which of the Reviewer's findings were real — and `batonai learn` keeps the ones worth remembering as project rules.
+
+## 8.5 Calling baton from Claude Code or Codex (MCP)
+
+```bash
+claude mcp add baton -- batonai mcp
+```
+
+Then, inside Claude Code: *"use baton_review to get a second opinion on my changes"*, or *"run baton_run with the quick preset on …"*. Tools: `baton_review`, `baton_run`, `baton_runs`, `baton_show_run`, `baton_usage`. Any MCP client that can start a stdio server works the same way (`command: batonai`, `args: ["mcp"]`).
 
 ## 9. What this tool will never do (read this once)
 

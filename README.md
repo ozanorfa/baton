@@ -1,118 +1,153 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="96" alt="batonai logo">
+
 # batonai
 
-*User guide: [English](docs/HOW_TO_USE.md) · [Türkçe](docs/HOW_TO_USE.tr.md)*
+**One AI writes the code. Another one checks it.**
 
-A **local-first CLI** that turns multiple AI coding assistants (Claude Code, Codex CLI, Antigravity CLI) into one deterministic development pipeline:
+A local-first CLI that hands your request from model to model — **Codex plans, Claude Code builds, your tests run, Codex reviews** — with zero tokens spent on coordination and no commit made without you.
 
-```bash
-batonai "Add Face ID support to the Flutter application"
-```
+[![CI](https://github.com/ozanorfa/baton/actions/workflows/ci.yml/badge.svg)](https://github.com/ozanorfa/baton/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ozanorfa/baton?color=6366f1)](https://github.com/ozanorfa/baton/releases)
+[![Python](https://img.shields.io/badge/python-3.12%2B-0ea5a4)](pyproject.toml)
+[![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-tested%20in%20CI-555)](.github/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
-…runs **Planner** (Codex) → **Designer** (Antigravity, optional) → **Coder** (Claude Code) → **Tester** (zero-LLM, optional) → **Reviewer** (Codex) → **Publisher** (opencode, optional), forwards each stage's output to the next automatically, preserves every artifact on disk, and prints an execution report with real token counts.
+[Quick start](#quick-start) · [Guard mode](#guard-mode-a-second-opinion-on-every-claude-code-turn) · [How it works](#how-it-works) · [Is it worth it?](#is-it-worth-it-measure-it) · [User guide](docs/HOW_TO_USE.md) · [Türkçe](docs/HOW_TO_USE.tr.md)
 
-**Not another agent framework:** routing is plain Python from YAML config — no supervisor LLM, no dynamic delegation, zero tokens spent on coordination.
+<img src="docs/assets/demo.svg" width="860" alt="A batonai run: planner on Codex, tests before, coder on Claude Code, tests after, reviewer on Codex — verdict APPROVE WITH NOTES">
 
-## Status
+</div>
 
-**v0.2.0** (2026-10-21; [releases](https://github.com/ozanorfa/baton/releases) carry the wheel — PyPI publication pending, see below). Everything described in this README is built, tested and in use:
+## Why
 
-- the six-stage pipeline with Claude Code, Codex, Antigravity, opencode, a zero-LLM test runner and a zero-LLM commit-message floor;
-- resumable runs, `revise`/`review`/`publish`, same-provider session chaining, the interactive front door, per-project provider/model setup, live progress notes, optional code-health context;
-- a 2026-10-21 hardening pass (ADR-034) that closed every *silent* failure path a from-scratch review found;
-- Windows support (ADR-035), with the full test suite running on macOS, Linux and Windows in CI.
+A model reviewing its own code shares its own blind spots. A **different** model, reading the actual diff against the plan, catches what the first one missed — in one of this project's early real runs, Codex caught a genuine bug in the code Claude had just written ([ADR-015](docs/DECISIONS.md)).
 
-**Verified on:** macOS live with real provider CLIs (one real Flutter app end to end: Face ID feature, verdict APPROVE WITH NOTES); the 348-test suite, which needs no AI access, runs green on macOS, Linux and Windows in CI. **Not yet:** a live run with real CLIs on Linux or Windows (see the Windows note in the user guide), any measurement of output quality against a single-model session — see [CHANGELOG.md](CHANGELOG.md) for releases, [docs/WORKLOG.md](docs/WORKLOG.md) for history, [docs/DECISIONS.md](docs/DECISIONS.md) for the reasoning behind every design choice.
+batonai makes that the default, without turning your workflow into an agent framework:
 
-**What's next** (ordered, not scheduled): a live tmux view of provider processes · more roles (documentation, security) · policy-driven retries · an MCP server interface · per-project memory. Details in [docs/IMPLEMENTATION_PLAN.md §4](docs/IMPLEMENTATION_PLAN.md).
+- 🧭 **Deterministic.** Routing is plain Python from YAML. No supervisor LLM, no agents chatting — every token goes into the work.
+- 🔀 **Different models for different jobs.** Planning and review on Codex, implementation on Claude Code, tests on your own runner — three quota pools instead of one.
+- 🧪 **Grounded in your tests.** Tests run *before* and *after* the change, so a suite that was already red is never blamed on the coder.
+- 🔒 **You stay in charge of git.** No stage ever commits or pushes. Every artifact — plan, prompts, diff, review, costs — stays on disk to inspect.
 
-## Prerequisites
-
-- macOS, Linux or Windows — the full test suite runs on all three in CI (ADR-035); real provider CLIs have been exercised live on macOS only. Python ≥3.12, and [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/)
-- **Required** provider CLIs, installed and logged in: `claude` (Claude Code — the Coder) and `codex` (Codex CLI — Planner and Reviewer)
-- **Optional**, only for stages that are off by default: `agy` (Antigravity CLI — the Designer, `--with-designer`), `opencode` (free client — the Publisher, `--with-publisher`), `repowise` (code-health hotspots, `--health`). `batonai doctor` lists these as *optional* and does not fail on them.
-
-## Install & quickstart
+## Quick start
 
 ```bash
-uv tool install batonai        # or: pipx install batonai
-
-cd any-project                 # ideally a git repo with a clean tree
-batonai                        # ← that's it: scans, sets up, asks what you want
+uv tool install git+https://github.com/ozanorfa/baton   # or: pipx install git+https://github.com/ozanorfa/baton
+cd your-project                                          # a git repo with a clean tree
+batonai                                                  # scans, sets up, asks what you want
 ```
 
-Latest `main` instead of the last release: `uv tool install git+https://github.com/ozanorfa/baton`.
-Working on baton itself: `git clone https://github.com/ozanorfa/baton && cd baton && uv tool install --editable .`
-Upgrade: `uv tool upgrade batonai` · Remove: `uv tool uninstall batonai`.
-
-Bare **`batonai`** opens the interactive front door (ADR-026): it checks your providers, detects the stack, reports code-health hotspots, offers the one-time `init` if the project isn't set up, and then asks what you want done. Nothing to memorize.
-
-Prefer typing the whole thing? Every step is still an ordinary command:
+You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) and [Codex CLI](https://github.com/openai/codex) (`codex`) installed and logged in; `batonai doctor` checks. Python ≥ 3.12. Optional, only for stages that are off by default: `agy` (Designer), `opencode` (Publisher), `repowise` (`--health`). Then, any time:
 
 ```bash
-batonai doctor                 # verify all providers are healthy
-batonai init                   # once per project; auto-detects the stack
-batonai "do something useful"  # run the pipeline
+batonai "Add Face ID unlock to the settings screen"        # the full pipeline
+batonai --with-tester --fix-loop "…"                       # + your tests, + one automatic fix pass
+batonai --preset tdd "add a slugify() helper"              # test-first: Codex writes failing tests, Claude makes them pass
+batonai --pause-after planner "…"                          # read/edit the plan before any code is written
+batonai review                                             # just a second opinion on your own uncommitted diff
 ```
 
-## Everyday commands
+## Guard mode: a second opinion on every Claude Code turn
 
-| Command | What it does |
+Already living in Claude Code? Keep doing that. One command makes the Reviewer a [Stop hook](https://docs.anthropic.com/en/docs/claude-code/hooks):
+
+```bash
+batonai guard install
+```
+
+Every time Claude finishes a turn with uncommitted changes, Codex reviews the diff. **NEEDS WORK** → Claude gets the findings and keeps going (or argues back, by finding ID). Anything else → Claude stops with a one-line note. Bounded to one automatic round per request by default, never reviews the same diff twice, and never traps your session if something on baton's side fails. `batonai guard uninstall` removes it.
+
+## How it works
+
+```mermaid
+flowchart LR
+    R([your request]) --> P[Planner<br/>Codex · read-only]
+    P -->|plan.md| B[Baseline<br/>your tests · 0 tokens]
+    B --> C[Coder<br/>Claude Code · edits files]
+    C -->|diff + changes.md| T[Tester<br/>your tests · 0 tokens]
+    T --> V{Reviewer<br/>Codex · read-only}
+    V -->|APPROVE| D([you: review the diff, commit])
+    V -.->|NEEDS WORK · fix-loop| C
+```
+
+Each stage hands the next one an **artifact** (a plan, a change summary, the real diff, a test report) — not a transcript. The Reviewer also gets a mechanical *plan ↔ diff drift* report and, on a re-review, its own previous findings to rule on one by one. Same-provider stages resume each other's session, so Codex reviews with the planner's understanding of your repo already loaded.
+
+| | One coding agent | Supervisor-LLM frameworks | **batonai** |
+|---|:-:|:-:|:-:|
+| A *different* model reviews the code | only if you ask | depends on the setup | **✓ every run** |
+| Tokens spent on coordination | none | the supervisor's | **none** |
+| Your tests before *and* after the change | if you ask | depends on the setup | **✓ `--with-tester`** |
+| Plan, prompts, diff and review saved per run | a transcript | varies | **✓ `.ai/runs/`** |
+| Resume a failed run without re-paying earlier stages | — | varies | **✓** |
+| May commit or push | with your permission | depends on the tool | **never** — only `batonai publish`, typed by you |
+
+## Everything it can do
+
+| | |
 |---|---|
-| `batonai` | **Start here.** Interactive: scan the project, offer the missing setup, ask what you want, run it (ADR-026). Piped/CI use prints help instead, unchanged |
-| `batonai "<request>"` | Run the full pipeline (`--with-designer` UI stage · `--with-tester` runs your tests, zero-LLM · `--with-publisher` drafts a commit message · `--fix-loop` auto-fixes once on NEEDS WORK · `--health` injects repowise code-health hotspots, ADR-025) |
-| `batonai revise "<correction>"` | Iterate on the **last** run without starting over — the Coder resumes its own session and applies the correction, then the Reviewer re-checks (ADR-019) |
-| `batonai review` | Send the current working-tree diff to the Reviewer — check your own changes with a different model, no pipeline, read-only (ADR-022) |
-| `batonai publish` | Preview a drafted commit message; `--commit`/`--push` commit (and push) — the only command that runs git, and only when you ask (ADR-020) |
-| `batonai resume <run-id>` | Continue a failed run from the failed stage — completed stages are never re-paid |
-| `batonai runs list` / `batonai runs show <id>` / `batonai runs export` | Run history: status, per-stage glyphs, cost, verdict · `export` prints one Markdown/JSON row per run with cost, diff size and reviewer findings, for the evaluation protocol in [docs/EVALUATION.md](docs/EVALUATION.md) (ADR-036) |
-| `batonai ask --role coder "<q>"` | One cheap single-role call, no pipeline |
-| `batonai setup` | Change which AI handles each role and which model it runs — revisable any time; the defaults stay the defaults (ADR-032) |
-| `batonai health` | Print the repowise code-health hotspots every stage is told about — zero tokens, no run needed |
-| `batonai doctor` / `batonai config show` / `batonai init` | Provider health (optional providers marked, never block) · effective config with sources · project setup |
+| **Pipeline** | `batonai "<request>"` · `--with-tester` · `--with-designer` · `--with-publisher` (drafts a commit message) · `--fix-loop` · `--health` (code-health hotspots via repowise) |
+| **Shape a run** | `--preset quick` (no planning) · `--preset tdd` (tests first) · your own presets · `--pause-after <stage>` · `batonai presets` |
+| **Iterate** | `batonai revise "<correction>"` (the coder resumes its own session) · `batonai resume <id>` (continue a failed run; remembers its preset and stages) |
+| **Review only** | `batonai review` (your diff, second model) · `batonai guard install` (every Claude Code turn) |
+| **Learn** | numbered findings the coder may dispute · `batonai runs judge` (which findings were real?) · `batonai learn` (keep a rule every stage reads) |
+| **Quota** | `fallback: [codex]` per role — a stage survives its provider's usage limit · `batonai usage` (spend per pool, last 5 h / 24 h / 7 d) |
+| **Measure** | `batonai eval run "<task>"` — single session vs pipeline, blind · `batonai runs export` · `batonai runs show <id> --html` |
+| **Integrate** | `batonai mcp` — call baton from Claude Code or Codex as MCP tools: `claude mcp add baton -- batonai mcp` |
+| **Setup** | `batonai init` · `batonai setup` (which AI does which job, which model) · `batonai doctor` · `batonai config show` |
 
-Exit codes: `0` success · `1` a stage failed · `2` config/usage error · `130` you cancelled the wizard.
+Full reference: [the user guide](docs/HOW_TO_USE.md) ([Türkçe](docs/HOW_TO_USE.tr.md)).
 
-**What the cost figure means:** the `$` value shown after a run is the provider-reported **API-equivalent** value — if you use subscription plans (Claude Pro/Max, ChatGPT), you are **not charged per run**; the run consumes your plan's included quota instead (that's what session limits are). Only API-key users pay it as a real bill. A typical pipeline run "costs" $0.50–1.50 of quota, dominated by fixed per-stage overhead — so it barely grows with task size.
+## Is it worth it? Measure it
 
-**Quota control:** for small tasks use `batonai ask` (one call, no pipeline); set `providers: {claude: {model: haiku}}` in `.ai/config.yaml` for lighter runs; trim stages per project: `pipeline: {stages: [planner, coder]}`.
+The premise — two models in a pipeline beat one model in one session — is a claim until it is measured on real work, so baton ships the instrument:
 
-**Letting the Coder verify its work:** headless Claude Code denies shell commands by default, so the Coder cannot run your tests unless you opt in: `providers: {claude: {allow_commands: true}}`. This grants Bash **except** git history/remote operations and `gh`, which stay blocked by an explicit deny list (ADR-034) — the "no stage ever commits" guarantee is unaffected.
+```bash
+batonai eval run --setup "npm ci" --review-single "add a dark-mode toggle that persists"
+```
 
-More: [docs/MANUAL_TESTING.md](docs/MANUAL_TESTING.md) — every command you can try, with token-cost notes.
+Your last commit is cloned twice (your working tree is never touched). One clone gets a single Claude session, the other the baton pipeline; your tests run in both; you judge the two diffs as **X** and **Y** without knowing which is which. `--review-single` also asks the Reviewer about the single session's diff — *would a second model have caught something it shipped?* The protocol and the results so far live in [docs/EVALUATION.md](docs/EVALUATION.md). **Honest status: no results recorded yet** — if you run it, an issue with your `batonai eval list` output is the most useful contribution there is.
+
+## What the cost number means
+
+The `$` after a run is the provider-reported **API-equivalent** value. On subscription plans (Claude Pro/Max, ChatGPT) you are **not charged per run** — the run uses your plan's quota. A typical pipeline run is $0.50–1.50 of quota, mostly fixed per-stage overhead, so it barely grows with task size. For small changes use `--preset quick`, `batonai ask`, or a lighter model (`providers: {claude: {model: haiku}}`).
 
 ## ⚠ Trust model
 
-The Coder stage **edits your repository unattended** (scoped to the project directory). Safety net: run from a clean git tree (warned otherwise), every change is diffable, the Reviewer reports on the actual diff, and no pipeline stage ever commits. Details: [docs/MVP.md](docs/MVP.md) §7, [docs/DECISIONS.md](docs/DECISIONS.md) ADR-007.
+The Coder stage **edits your repository unattended** (scoped to the project directory). The safety net: start from a clean git tree (you are warned otherwise), every change is diffable, the Reviewer reads the actual diff, and **no pipeline stage ever runs `git commit`, `git push` or anything touching a remote** — for any role, with any flag. The one command that runs git is `batonai publish --commit/--push`, which you type yourself and confirm. With `providers: {claude: {allow_commands: true}}` the Coder may run your tests, while git history and remote commands stay mechanically blocked. Details: [ADR-007](docs/DECISIONS.md), [ADR-014](docs/DECISIONS.md), [ADR-034](docs/DECISIONS.md).
 
-**No pipeline stage ever runs `git commit`, `git push`, or any GitHub/remote operation — for any role, in any mode.** This cannot be silently escalated by config or a flag. The optional Publisher stage (`--with-publisher`, off by default) only *drafts* a commit message and PR description as a text file (ADR-014). The **one** command that runs git is `batonai publish --commit`/`--push` — a separate, **user-invoked** step (never a role) that shows exactly what it will commit and asks you to confirm first (ADR-020). Nothing reaches your history unless you explicitly ask for it, each time.
+## Status
+
+**v0.2.0** released (2026-10-21); everything above is on `main` and heading for **0.3.0** — see [CHANGELOG.md](CHANGELOG.md). Verified live on macOS with the real CLIs (a real Flutter app end to end); the 400+ test suite needs no AI access and runs on macOS, Linux and Windows in CI. Not yet verified: a live run on Linux/Windows, and the guard inside a live Claude Code session. Every design choice is written down in [47 ADRs](docs/DECISIONS.md).
 
 ## Documentation
 
 | Doc | What's in it |
 |---|---|
-| [HOW_TO_USE.md](docs/HOW_TO_USE.md) (English) · [HOW_TO_USE.tr.md](docs/HOW_TO_USE.tr.md) (Türkçe) | **Start here** — plain-language user guide |
-| [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
-| [IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Vision, goals, the M0–M5 milestones (complete) and the post-MVP roadmap |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, adapter contract, context system, verified CLI behavior |
-| [DECISIONS.md](docs/DECISIONS.md) | 34 ADRs — why everything is the way it is |
-| [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) | Repo layout + runtime footprint |
-| [TASKS.md](docs/TASKS.md) | The original 35-task build plan, all done — kept as history |
-| [MVP.md](docs/MVP.md) | The first full version, stage by stage — kept as history |
-| [EVALUATION.md](docs/EVALUATION.md) | The protocol for testing the project's own premise — does the pipeline beat a single session? (no results yet) |
-| [MANUAL_TESTING.md](docs/MANUAL_TESTING.md) | Hands-on test commands per milestone |
-| [WORKLOG.md](docs/WORKLOG.md) | Session-by-session history |
-| [IDEAS.md](docs/IDEAS.md) | Evaluated ideas and what became of them — most have since shipped (ADR-017/018/025); the MCP-based context reducer is still parked |
+| [HOW_TO_USE.md](docs/HOW_TO_USE.md) · [HOW_TO_USE.tr.md](docs/HOW_TO_USE.tr.md) | **Start here** — the plain-language user guide |
+| [EVALUATION.md](docs/EVALUATION.md) | Does the pipeline beat a single session? The protocol, and results as they come |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, adapter contract, context system, verified CLI behaviour |
+| [DECISIONS.md](docs/DECISIONS.md) | Why everything is the way it is |
+| [MANUAL_TESTING.md](docs/MANUAL_TESTING.md) | Every feature, hands-on, with token-cost notes |
+| [CHANGELOG.md](CHANGELOG.md) · [WORKLOG.md](docs/WORKLOG.md) | Releases · session-by-session history |
+| [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) · [IDEAS.md](docs/IDEAS.md) | Repo layout · evaluated ideas |
 
-## Development
+## Contributing
 
-Contributions go through pull requests against a protected `main` — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Pull requests against a protected `main` (green CI on all three platforms required) — see [CONTRIBUTING.md](CONTRIBUTING.md). Third-party providers plug in through the `ai_orchestrator.providers` entry-point group.
 
 ```bash
+git clone https://github.com/ozanorfa/baton && cd baton
 uv sync
 uv run pytest          # unit + contract (recorded real CLI fixtures) + integration (fake provider)
 uv run ruff check .
 ```
 
-**Releasing** (maintainers): bump `version` in `pyproject.toml`, add the section to `CHANGELOG.md`, commit, then `git tag v<version> && git push origin v<version>`. The `release` workflow verifies the tag matches the version, runs the suite, builds, publishes to PyPI via trusted publishing and creates the GitHub release.
+**Releasing** (maintainers): bump `version` in `pyproject.toml`, move *Unreleased* in `CHANGELOG.md` to the new version, merge, then `git tag v<version> && git push origin v<version>`. The `release` workflow checks the tag against the version, runs the suite, builds, and creates the GitHub release with the wheel (PyPI publishing is switched on by the `PYPI_PUBLISH` repository variable).
 
-If you move or rename the checkout, the old `.venv` keeps absolute paths to the previous location (`uv run pytest` then fails to import `ai_orchestrator`): `rm -rf .venv && uv sync`, and `unset VIRTUAL_ENV` if your shell still exports the old one.
+If you move the checkout, the old `.venv` keeps absolute paths (`uv run pytest` then fails to import `ai_orchestrator`): `rm -rf .venv && uv sync`, and `unset VIRTUAL_ENV` if your shell still exports the old one.
+
+Exit codes for scripts: `0` success (or paused on purpose) · `1` a stage failed · `2` config/usage error · `130` cancelled.
+
+<div align="center"><sub>MIT licensed · made for people who would rather read a diff than trust one</sub></div>

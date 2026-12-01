@@ -1,6 +1,6 @@
 # Architectural Decision Records — AI Coding Orchestrator
 
-**Status:** Living · 36 ADRs · updated 2026-10-21
+**Status:** Living · 47 ADRs · updated 2026-12-01
 **Related docs:** [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md) · [TASKS.md](TASKS.md) · [MVP.md](MVP.md)
 
 Convention: one ADR per consequential decision. New decisions get new ADRs; reversals supersede, never rewrite history. Any future proposal for dynamic/LLM-driven orchestration **requires** an ADR here before code (risk R7 guard).
@@ -42,7 +42,18 @@ Convention: one ADR per consequential decision. New decisions get new ADRs; reve
 | [ADR-033](#adr-033) | Model suggestions are shared and live-discovered, not silently absent | Accepted |
 | [ADR-034](#adr-034) | Hardening pass: no silent states — crashes recorded, trees compared to a baseline, process trees killed, opt-in command access | Accepted |
 | [ADR-035](#adr-035) | Windows is a supported platform: portable process control, explicit UTF-8, CI on all three OSes | Accepted |
-| [ADR-036](#adr-036) | Measure before building: an evaluation protocol and `runs export` decide the roadmap | Accepted |
+| [ADR-036](#adr-036) | Measure before building: an evaluation protocol and `runs export` decide the roadmap | Accepted (amended 2026-12-01) |
+| [ADR-037](#adr-037) | Tests before and after the Coder: a zero-LLM `baseline` stage, and a test-first `test_writer` role | Accepted |
+| [ADR-038](#adr-038) | Plan ↔ diff drift: a mechanical comparison handed to the Reviewer | Accepted |
+| [ADR-039](#adr-039) | Pause after a stage; a run remembers how it was started | Accepted |
+| [ADR-040](#adr-040) | Pipeline presets: named stage lists chosen per run | Accepted |
+| [ADR-041](#adr-041) | Findings as data: IDs, re-review status, Coder disputes, the user's judgement | Accepted |
+| [ADR-042](#adr-042) | Project lessons: rules the user keeps from reviews, read by every stage | Accepted |
+| [ADR-043](#adr-043) | Quota fallback: a stage may move to another provider on a quota failure, and only then | Accepted |
+| [ADR-044](#adr-044) | A cross-project usage ledger and `batonai usage` | Accepted |
+| [ADR-045](#adr-045) | `batonai eval`: the evaluation protocol as one command, blind | Accepted |
+| [ADR-046](#adr-046) | `batonai guard`: the Reviewer as a Claude Code Stop hook | Accepted |
+| [ADR-047](#adr-047) | `batonai mcp`: baton as a zero-dependency MCP server | Accepted |
 
 ---
 
@@ -789,3 +800,150 @@ Investigating further found a second real capability going unused: `agy` (the an
 **Trade-offs.** (a) Five tasks is a small sample; it can refute the premise but not prove it broadly — enough to decide whether to keep investing. (b) The owner is both operator and judge; alternating arm order and judging diffs before looking at which arm produced them are the cheap mitigations. (c) `review_findings` counts severity words, so a reviewer that writes "no blockers" inflates the count by one; the protocol asks for *real* findings to be counted by hand precisely because the automatic number is only a pointer.
 
 **Alternatives considered.** (a) Continue the roadmap and evaluate later — rejected: later never comes, and each feature makes the comparison harder to run cleanly. (b) A benchmark on synthetic tasks — rejected: the claim is about real projects with conventions and history, which is what ADR-013's context layers exist for. (c) An LLM-as-judge for diff quality — rejected for now; a second model grading the first is the same premise under test.
+
+**Amendment (2026-12-01).** The owner decided to build the 0.3 feature set *alongside* the measurement rather than strictly after it ("aklında ne varsa hepsini yap"). The principle stands — the evaluation still decides what gets invested in next — but two of the 0.3 items exist to make that measurement cheaper and more honest: `batonai eval` (ADR-045) runs both arms of the protocol in one command and judges them blind, and `batonai runs judge` (ADR-041) records which Reviewer findings were real, the number this ADR asks for. A third, `batonai guard` (ADR-046), tests a narrower version of the premise directly — that the value lies in the cross-model *review*, with or without the pipeline around it. `EVALUATION.md` still has no results; that remains the most important open item.
+
+## ADR-037 — Tests before and after the Coder
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** The Tester (ADR-024) ran the project's tests only *after* the Coder. A suite that was already red before the change therefore read exactly like a suite the Coder broke: the Reviewer had no way to tell them apart, a pre-existing failure produced NEEDS WORK, and with `--fix-loop` the two most expensive stages were then spent chasing failures the request never touched. Separately, "the tests pass" is weak evidence when the same model wrote both the code and the tests in one sitting.
+
+**Decision.**
+- **A zero-LLM `baseline` stage** before the Coder, bound to `testrunner` like the Tester, producing `test_baseline.md`. It runs whenever an enabled `tester` stage is in the same pipeline (`routing.stage_enabled`: one rule, applied by routing, `doctor` and the specs alike); `roles: {baseline: {enabled: false}}` opts out. The Coder receives the baseline (do not chase pre-existing failures, do not make them worse), the Reviewer receives both reports with an explicit rule — a failure already in the baseline is not the change's fault unless it got worse — and the report and summary show `✗ failing before → ✓ passing after`.
+- **A test-first `test_writer` role** (edit access, `tests.md`), used by the built-in `tdd` preset (ADR-040): `planner → test_writer → baseline → coder → tester → reviewer`. It turns the plan's acceptance criteria into failing tests and nothing else; the baseline then *proves* they fail, the Coder must make them pass without weakening them, the tester proves they pass, and the Reviewer checks the Coder did not edit the tests into submission. By default the test writer is **Codex** and the Coder **Claude** — the person writing the exam is not the person sitting it.
+
+Once an edit-stage has changed the tree in a run (`diff.patch` exists), the baseline is **kept, never re-measured**: `revise --from planner` or `resume --from <early stage>` would otherwise run it on the run's own edits and call the run's regressions pre-existing (a `stage_reused` event says so).
+
+**Trade-offs.** (a) The suite runs twice per run when the tester is on (zero tokens, real wall-clock). (b) `baseline` joins the default stage list, so a run made before 0.3 with the default list cannot be resumed after upgrading ("pipeline configuration changed") — the existing guard, working as intended. (c) Pass/fail is per suite, not per test; a suite that fails before and after for *different* tests reads as "already failing". The full output tails are in both reports for the Reviewer to compare.
+
+**Alternatives considered.** (a) Running the baseline inside the Tester by stashing the change — rejected: baton never mutates the user's tree (ADR-007, ADR-034). (b) A baseline in a temporary clone of HEAD — rejected: clones lack installed dependencies (`node_modules`, `.venv`, `pub get`), so the baseline would fail for reasons unrelated to the code. (c) Enabling the baseline independently of the tester — rejected: a "before" with no "after" is noise.
+
+## ADR-038 — Plan ↔ diff drift
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** The Planner names the files each step touches; nothing compared that with what the Coder actually changed. Scope creep (unplanned files) and silently skipped steps (planned files never touched) were left for the Reviewer to notice by reading carefully — or not.
+
+**Decision.** After an edit-stage saves `diff.patch`, the engine also writes `drift.md` when a plan exists: paths the plan names (backticked tokens and slash-paths, kept only when they exist, appear in the diff, end in `/`, or carry a known file extension — so `pipeline.fix_loop` and `e.g.` stay out) against the paths in the diff. Matching allows a bare file name or a directory prefix. The Reviewer receives it as an input with an explicit instruction: a pointer, not a verdict. The Planner prompt now asks for paths in backticks. Zero tokens; `core/drift.py` is pure.
+
+**Trade-offs.** Heuristic extraction: a plan that names paths in prose without a recognisable shape is under-counted, and a basename match (`README.md` vs `docs/README.md`) can over-match. Both err toward fewer claims, never false alarms presented as fact.
+
+**Alternatives considered.** Asking the Planner for a machine-readable file list — rejected for now: it adds a format every planner model must follow exactly, and the extraction already works on the plans this project's runs produced.
+
+## ADR-039 — Pause after a stage; a run remembers how it was started
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** The 2026-07-13 reflection named two honest differences from using a CLI directly; one was "no mid-task steering". A wrong plan was only discoverable after the Coder had built it. Separately, `resume`/`revise` required the user to re-type `--with-tester` and friends, or the resumed pipeline silently differed from the original.
+
+**Decision.**
+- `batonai run --pause-after <stage>` (or `pipeline.pause_after` per project) stops the run after that stage succeeds, with a new `RunStatus.PAUSED` — rendered as "⏸ paused after 'planner'" with the artifact's path, never as a failure (exit 0). `batonai resume <id>` continues; because resume already reads artifacts from disk (ADR-005), an edited `plan.md` *is* the plan from then on. In a terminal, `run` asks right away: edit (in `$VISUAL`/`$EDITOR`), continue, or stop. An explicit pause that cannot happen (a disabled stage, the last stage) is a usage error; a project default that does not apply to the chosen preset is ignored.
+- `RunState` records `preset`, `enabled_stages` and whether the fix-loop was on. `resume` and `revise` rebuild the same pipeline from them (roles since removed from the config are left out, so resume reports "pipeline changed" instead of a validation error); flags still add to it. Runs made before 0.3 recorded nothing and behave as before.
+- The fix-loop survives a pause or a failure: when the review happens during a `resume`, the run's one fix pass (ADR-023) runs there. `RunState.fix_passes` counts it, so no run ever gets a second — amending ADR-023's "fresh `run` only" to "once per run, wherever the review happens".
+
+**Trade-offs.** With session chaining (ADR-015) the Reviewer resumes the Planner's session, which remembers the *original* plan; the edited `plan.md` it also receives as an input is what governs. Noted, accepted.
+
+**Alternatives considered.** An interactive plan-approval step that blocks for input inside the engine — rejected: the engine stays a linear interpreter with no I/O of its own; pausing is a state on disk that any later command can pick up.
+
+## ADR-040 — Pipeline presets
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** One stage list does not fit all work. A one-line fix pays the Planner's fixed overhead for nothing; test-first work needs stages the default pipeline does not run. Per-project `pipeline.stages` changes every run; there was no per-run choice.
+
+**Decision.** `pipeline.presets` maps a name to `{stages, enable, description}`; `batonai run --preset <name>` replaces the stage list for that run and switches on the optional stages listed in `enable`. Built in: `quick` (`baseline → coder → tester → reviewer`, no planning) and `tdd` (ADR-037). `batonai presets` lists them; projects add their own. The schema checks that every preset stage has a role and that `enable` names only the preset's own stages. The preset is recorded on the run (ADR-039), so `resume`/`revise` use it again.
+
+**Trade-offs.** A preset's stages follow their roles' `enabled` flags unless listed in `enable` — `quick`'s baseline and tester run only with `--with-tester`, which keeps `quick` cheap by default.
+
+**Alternatives considered.** Choosing stages automatically from the request's wording — rejected: that is routing by heuristic on natural language, the very thing ADR-004 keeps out.
+
+## ADR-041 — Findings as data
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** Review findings were free text. The fix-loop (ADR-023) handed the whole review to the Coder and asked for a fresh review afterwards, so nobody could say which findings were fixed; the Coder had no sanctioned way to say a finding was wrong — it could only comply or ignore; and ADR-036's key number, *how many findings were real*, had to be tallied by hand.
+
+**Decision.**
+- **IDs.** The Reviewer writes `F1 · blocker · path:line — …`; `core/findings.py` parses that (and the older numbered style), counting each item once by its own severity — `review_findings` now uses the items and falls back to word counting only for reviews without them.
+- **Re-review status.** On `revise`/fix-loop the engine saves the previous `review.md` as `previous_review.md`, an input of the re-run Reviewer, which must open its findings with *Previous findings*: each ID `fixed`, `still open`, `dispute accepted` or `dispute rejected`.
+- **Disputes.** The Coder may list `F<n> — why` under *Disputed findings* instead of complying with a finding it believes is wrong; the Reviewer rules on each. This is the "team, not relay" exchange the project owner asked for in July — bounded to one round by the fix-loop's own bound.
+- **Judgement.** `batonai runs judge [<id>]` asks, per finding, whether it was real (or takes `--real F1,F3 --false F2`) and writes `judgement.json`; `runs export` gains a *real/judged* column, and the HTML report shows the judgement.
+
+On a re-review the counts mean *what is still wrong now*: new findings plus earlier ones marked `still open` or `dispute rejected` (severity from the status line, else from `previous_review.md`); a fixed finding never counts, and the old word count is never used on a re-review.
+
+**Trade-offs.** Parsing model-written markdown is best-effort; a reviewer that ignores the format degrades to "no structure found" and the old counting, never to a crash or a number presented as more than it is.
+
+**Alternatives considered.** A JSON review format — rejected: reviews are read by people first, and JSON-mode output from CLI agents is not uniformly available.
+
+## ADR-042 — Project lessons
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** Roadmap item 6 ("memory") had no shape that kept the project's principles: no model may decide on its own what the project "learned", and nothing may grow without bound in every prompt.
+
+**Decision.** `.ai/lessons.md`, a plain markdown list, written only by the user through `batonai learn`: directly (`batonai learn "<rule>"`) or by walking the findings they judged *real* (ADR-041) and rewording the ones worth keeping into rules. Every stage receives the lessons as part of the project layer, with the instruction to follow them when building and check them when reviewing. The file is meant to be committed; deleting a line forgets it. Duplicates are refused; each harvested lesson remembers its source run and finding.
+
+**Trade-offs.** Lessons cost tokens on every stage of every run — the reason the file is user-curated and short by intent, not appended to automatically.
+
+**Alternatives considered.** Automatic extraction of recurring findings into rules — rejected: a model deciding what the project believes is the runtime-routing problem in another form. Resuming the previous run's sessions as "memory" — still possible later through ADR-015's map, but it carries transcripts, not decisions.
+
+## ADR-043 — Quota fallback
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** ADR-016 spreads work across quota pools, but a pool still runs dry mid-run — and then the run fail-stops (ADR-008) at the most expensive stage, typically the Coder.
+
+**Decision.** `roles.<role>.fallback: [provider, …]`. When a stage fails and the adapter classifies the failure as quota or rate limiting (`ProviderAdapter.quota_exhausted`: the error text and stderr matched against vendor phrasing — never the model's answer, which may legitimately discuss rate limits), the engine retries the stage on the next fallback (Claude's adapter reads its `result` text only when claude itself set `is_error` — on any other non-zero exit that text is the model's answer), with the same prompt plus a note for edit-stages that a previous attempt's changes may already be in the tree. Any other failure is fail-stop exactly as before. Fallbacks are resolved and health-checked at preflight, logged as a `stage_fallback` event, announced in the terminal, and keep their own raw logs (`NN-stage.<provider>.stdout`). The no-change check compares against the stage's original baseline. Off by default (empty list).
+
+**Trade-offs.** The fallback model may be weaker at the role, and the run's cost now spans another pool — both visible in the summary. Classification is phrase-based; an unrecognised quota message fail-stops as before (the safe direction).
+
+**Alternatives considered.** Waiting for the quota window to reset and resuming automatically — deferred: reset times are vendor-specific and unverified, and `batonai resume` already continues a failed run with nothing re-paid.
+
+## ADR-044 — A cross-project usage ledger
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** Quota pools belong to the account, not to a project, and a `revise` replaces a stage's record — so run directories alone neither see across projects nor count what was really spent. "Spread the quota" (ADR-016) had no instrument.
+
+**Decision.** An append-only `usage.jsonl` next to the user config: one line per finished provider call (pipeline stages, `review`, `ask`, the guard, eval arms), written at the moment it finishes. `batonai usage` sums it per provider over the last 5 h (one Claude usage window), 24 h and 7 days, with each provider's share of the measured tokens; `--here` limits it to the project, `--format json` for tools. The current project's run history is merged in without doubles, so usage before 0.3 is not lost. Calls whose provider reports no tokens are counted and labelled *unmeasured* — nothing is estimated (risk R2). A ledger that cannot be written never breaks the work it records.
+
+**Trade-offs.** One small file grows forever (a line per call); trivially prunable by hand.
+
+**Alternatives considered.** Scanning every project's `.ai/runs` — impossible without a registry of projects, and still blind to `review`/`ask` calls.
+
+## ADR-045 — `batonai eval`
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** ADR-036's protocol needs two arms per task from the same commit, run without the operator steering either, and judged blind. Done by hand it is slow enough that, two months later, it had not been done once.
+
+**Decision.** `batonai eval run "<request>"` clones HEAD twice into a temporary directory (`git clone --no-checkout` + detached checkout: the user's repository is only read, never written), runs **single** — the Coder's provider alone, given the request verbatim, with command access — and **baton** — the configured pipeline with command access and one fix pass, as EVALUATION.md prescribes — then runs the project's tests in both clones and measures both diffs. The diffs are saved as `X.patch`/`Y.patch` under a fair coin, and the user judges blind: commit as-is? (yes / edits / no) for each, then which one they would rather commit; the mapping is revealed afterwards. `--setup` prepares each clone (`uv sync`, `npm ci`); `--review-single` also has the Reviewer review the single arm's diff — *would a second model have caught something the single session shipped?* Results live in `.ai/evals/<id>/` (self-ignoring); `batonai eval list` prints the table for EVALUATION.md, `batonai eval judge` (re)judges later.
+
+**Trade-offs.** Arm *single* is headless, not the interactive session of the written protocol: it measures the model alone, not the model plus a human steering it. Both are worth having; the manual protocol remains in EVALUATION.md. Clones start without installed dependencies, hence `--setup`.
+
+**Alternatives considered.** `git worktree` — rejected: it writes to the user's repository (`.git/worktrees`, refs). An LLM judge — rejected as in ADR-036: a second model grading the first is the premise under test.
+
+## ADR-046 — `batonai guard`: the Reviewer as a Claude Code Stop hook
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.** Not yet exercised live in a Claude Code session.
+
+**Context.** The cross-model catch (a Codex review finding a real bug in Claude's code) is the strongest evidence the project has; the pipeline around it is where the cost and the "relay, not team" feeling come from. If the review is the value, it should be available where people already work — inside their own Claude Code session — without a pipeline.
+
+**Decision.** `batonai guard install` adds a `Stop` hook to the project's `.claude/settings.local.json` (personal; `--shared` for the committed `settings.json`), merging with what is there and refusing to touch a file it cannot parse. When Claude finishes a turn with uncommitted changes, `batonai guard hook` has the configured Reviewer review the diff. NEEDS WORK → `{"decision": "block", "reason": …}`: Claude receives the findings and keeps working, told to dispute by ID rather than comply with a finding it believes wrong. Anything else lets the session stop with a one-line note. Bounds: at most `guard.max_rounds` (default 1, max 5) automatic returns per request (`stop_hook_active` tells a continuation from a fresh turn), an unchanged diff is never reviewed twice, and every failure of baton itself — config error, reviewer failure, internal error — lets the session stop. Every process baton launches carries `BATONAI_ACTIVE=1`, which the hook honours, so a pipeline stage's `claude -p` (or the guard's own reviewer) never triggers a review inside a review. The hook keeps its stdout for the decision alone; anything else goes to stderr. It works from the repository root (`$CLAUDE_PROJECT_DIR`, else the event's cwd, lifted to `git rev-parse --show-toplevel`), so a session that `cd`s into a subdirectory keeps the project's config, round budget and whole diff; the reviewer's timeout is capped below the hook's so Claude Code never kills the hook with a reviewer still running; and stdin is read as UTF-8 on every platform (Windows would otherwise decode a non-ASCII path with the ANSI code page). State and reviews live in `.ai/guard/` (self-ignoring). `uninstall` removes only baton's entry.
+
+**Trade-offs.** A review takes minutes, and the turn waits for it — the hook timeout is set to 900 s. The guard reviews the whole uncommitted diff, including the user's own edits.
+
+**Alternatives considered.** A `PostToolUse` hook on every edit — rejected: a review per file write is unaffordable and reviews half-finished work. A slash command the user types — kept possible through the MCP server (ADR-047), but an automatic check is the point.
+
+## ADR-047 — `batonai mcp`
+
+**Status:** Accepted · 2026-12-01 · **Implemented 2026-12-01.**
+
+**Context.** Roadmap item 5 ("expose the orchestrator as an MCP server so other tools can invoke pipelines"). The session a developer is already in should be able to ask for baton's review or a pipeline run as a tool call.
+
+**Decision.** `batonai mcp` serves MCP over stdio with no new dependency: JSON-RPC 2.0, one message per line, `initialize` (version negotiation across 2024-11-05 … 2025-06-18), `ping`, `tools/list`, `tools/call`. Tools: `baton_review` (in-process, read-only), `baton_run` (a child `batonai run`, so pipeline output can never reach the protocol stream), `baton_runs`, `baton_show_run`, `baton_usage`. The real stdout is captured at start and `sys.stdout` pointed at stderr for everything else. A malformed message gets a JSON-RPC error and never ends the server. `baton_run` has no timeout of its own — the pipeline is bounded by its per-stage timeouts, and killing the child would orphan the provider processes it started in their own sessions. Register with `claude mcp add baton -- batonai mcp` (or the client's equivalent).
+
+**Trade-offs.** `baton_run` blocks for minutes; MCP clients with short tool timeouts need theirs raised. No streaming progress (MCP progress notifications are optional and not implemented).
+
+**Alternatives considered.** The official MCP Python SDK — rejected for three methods' worth of protocol: a dependency tree (anyio, httpx, starlette, …) for a CLI whose only runtime dependencies are Typer, Rich, pydantic and PyYAML. Consuming MCP tools (the repowise interface parked in IDEAS.md) is the *client* side and remains parked.

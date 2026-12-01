@@ -1,6 +1,6 @@
 # Project Structure — AI Coding Orchestrator
 
-**Status:** Living · updated 2026-10-21 · matches the repo — all planned milestones (M0–M5) built, plus post-MVP work through ADR-034
+**Status:** Living · updated 2026-12-01 · matches the repo — all planned milestones (M0–M5) built, plus post-MVP work through ADR-047
 **Related docs:** [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DECISIONS.md](DECISIONS.md) · [TASKS.md](TASKS.md) · [MVP.md](MVP.md)
 
 Naming: distribution package **`batonai`** (PyPI), import package **`ai_orchestrator`** (kept from the pre-release name so ADR-009 plugins stay compatible), console script **`batonai`**; the entry-point group is `ai_orchestrator.providers`.
@@ -27,6 +27,8 @@ baton/
 ├── src/
 │   └── ai_orchestrator/
 │       ├── __init__.py         # version only
+│       ├── __main__.py         # `python -m ai_orchestrator` = the CLI (guard hook, MCP children)
+│       ├── mcp_server.py       # ADR-047: `batonai mcp` — JSON-RPC over stdio, no dependency
 │       ├── cli/
 │       ├── core/
 │       ├── context/
@@ -71,12 +73,21 @@ cli/
 │   ├── doctor.py           # `batonai doctor` — provider health checks
 │   ├── health.py           # `batonai health` — print the repowise code-health slice
 │   │                       #   on demand, zero tokens (cached per project, ADR-028)
-│   ├── runs.py             # `batonai runs list|show` — run history
+│   ├── runs.py             # `batonai runs list|show|export|judge` — run history,
+│   │                       #   `show --html` (ADR-041: judge findings real/not)
+│   ├── presets.py          # `batonai presets` — the named stage lists (ADR-040)
+│   ├── learn.py            # `batonai learn` — keep a rule in .ai/lessons.md (ADR-042)
+│   ├── usage.py            # `batonai usage` — the cross-project ledger, per pool (ADR-044)
+│   ├── eval_cmd.py         # `batonai eval run|judge|list` — single vs pipeline, blind (ADR-045)
+│   ├── guard.py            # `batonai guard install|uninstall|status|hook` — the Reviewer
+│   │                       #   as a Claude Code Stop hook (ADR-046)
+│   ├── mcp_cmd.py          # `batonai mcp` — starts mcp_server (ADR-047)
 │   ├── resume.py           # `batonai resume <run-id>` — continue from the failed stage
 │   ├── revise.py           # `batonai revise "<correction>"` — continue the last run,
 │   │                       #   Coder resumes its own session (ADR-019)
 │   ├── review.py           # `batonai review` — Reviewer over the current diff, read-only
-│   │                       #   and pipeline-free (ADR-022)
+│   │                       #   and pipeline-free (ADR-022); perform_review() is shared by
+│   │                       #   the guard, the MCP server and eval
 │   ├── publish.py          # `batonai publish` — draft/commit/push, the one command
 │   │                       #   that ever runs git, and only on explicit flags (ADR-020)
 │   ├── config_cmd.py       # `batonai config show` (merged config + value sources)
@@ -99,7 +110,14 @@ core/
 │                           #   artifact persistence, resume loading
 ├── workspace.py            # git change detection for edit-stages: diff.patch capture +
 │                           #   silent-failure (permission-block) detection; excludes .ai/
-└── reporter.py             # Reporter: report.json + data for the terminal summary
+├── drift.py                # ADR-038: plan-named paths vs changed paths → drift.md (pure)
+├── findings.py             # ADR-041: parse findings (F1 · blocker · …), re-review status,
+│                           #   the user's judgement (judgement.json)
+├── lessons.py              # ADR-042: .ai/lessons.md read/append + the prompt section
+├── ledger.py               # ADR-044: append-only usage.jsonl + per-window summaries
+├── evaluation.py           # ADR-045: eval records, blind labels, isolated clones
+├── html_report.py          # `runs show --html`: one self-contained, escaped page
+└── reporter.py             # Reporter: report.json (+ tests before/after) + terminal summary
 ```
 
 **Responsibility:** everything deterministic about a run. Depends only on `providers/base`, `context/`, `config/`, `observability/`. **Never imports a concrete adapter or anything from `transport/`** — the two rules from ARCHITECTURE §1 are enforced as import discipline here (and checked by a lint rule in CI later).
@@ -126,6 +144,7 @@ context/
 prompts/
 ├── planner.md              # role definition + output format ("self-contained plan", ADR-006)
 ├── designer.md
+├── test_writer.md          # ADR-037: failing tests from the acceptance criteria, tests only
 ├── coder.md
 ├── reviewer.md
 └── publisher.md            # ADR-014: drafts commit message + PR description, never runs git
@@ -245,11 +264,18 @@ Anything pointing the other way is a bug.
     │                           #   repowise slice + raw KPIs, refreshed when a source file
     │                           #   is newer than it or it turns 7 days old
     ├── prompts/                # optional per-project role template overrides
+    ├── lessons.md              # ADR-042: rules kept from reviews (`batonai learn`); commit it
+    ├── guard/                  # ADR-046: guard state + reviews (self-ignoring: holds a `*` .gitignore)
+    ├── evals/                  # ADR-045: one dir per `batonai eval` (self-ignoring, like guard/)
     └── runs/
         └── 2026-07-11_1432_a3f9/     # one dir per run (ARCHITECTURE §2.4)
             ├── run.json
             ├── report.json
-            ├── artifacts/            # plan.md, design.md, changes.md, review.md
+            ├── artifacts/            # plan.md, design.md, tests.md, test_baseline.md, changes.md,
+            │                         #   diff.patch, drift.md, test_report.md, review.md,
+            │                         #   previous_review.md (on revise), commit_message.md
+            ├── judgement.json        # ADR-041: which findings you judged real (`runs judge`)
+            ├── report.html           # `runs show --html`
             ├── prompts/              # exact rendered prompt per stage
             └── logs/                 # orchestrator.jsonl + raw provider stdout/stderr
 ```
@@ -260,7 +286,8 @@ Anything pointing the other way is a bug.
 
 ```
 ~/.config/batonai/          # (a pre-0.1.0 ~/.config/ai-orchestrator/ is still read if this is absent)
-└── config.yaml             # user-level defaults (provider commands, timeouts, models)
+├── config.yaml             # user-level defaults (provider commands, timeouts, models)
+└── usage.jsonl             # ADR-044: append-only usage ledger, one line per provider call
 ```
 
-XDG-style location, macOS-compatible. No other global state — no caches, no daemon files, no databases (ADR-005).
+XDG-style location, macOS-compatible (`%APPDATA%\batonai\` on Windows). The usage ledger is the one piece of cross-project state (ADR-044): a plain append-only file, deletable at any time — no caches, no daemon files, no databases (ADR-005).

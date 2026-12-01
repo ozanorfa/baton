@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="400" viewBox="0 0 900 400" role="img" aria-label="Illustration of a batonai run in a terminal: planner on Codex, tests before, coder on Claude, tests after, reviewer on Codex, verdict APPROVE WITH NOTES">
+  <style>
+    .t { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; fill: #e6edf3; white-space: pre; }
+    .dim { fill: #8b949e; }
+    .ok { fill: #3fb950; }
+    .cy { fill: #79c0ff; }
+    .ye { fill: #d29922; }
+    .b { font-weight: 700; }
+    .line { opacity: 0; animation: show .35s ease forwards; }
+    @keyframes show { to { opacity: 1; } }
+    .typed { clip-path: inset(0 100% 0 0); animation: type 2.2s steps(62, end) .4s forwards; }
+    @keyframes type { to { clip-path: inset(0 0 0 0); } }
+    .cursor { animation: blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .d1 { animation-delay: 2.9s } .d2 { animation-delay: 3.3s } .d3 { animation-delay: 4.3s }
+    .d4 { animation-delay: 5.2s } .d5 { animation-delay: 7.2s } .d6 { animation-delay: 8.1s }
+    .d7 { animation-delay: 9.3s } .d8 { animation-delay: 10.0s } .d9 { animation-delay: 10.5s }
+    .d10 { animation-delay: 11.0s } .d11 { animation-delay: 11.5s }
+  </style>
+  <rect width="900" height="400" rx="12" fill="#0d1117"/>
+  <rect width="900" height="36" rx="12" fill="#161b22"/>
+  <rect y="24" width="900" height="12" fill="#161b22"/>
+  <circle cx="22" cy="18" r="6" fill="#ff5f57"/>
+  <circle cx="42" cy="18" r="6" fill="#febc2e"/>
+  <circle cx="62" cy="18" r="6" fill="#28c840"/>
+  <text x="450" y="23" text-anchor="middle" class="t dim" style="font-size:12px">~/my-flutter-app</text>
+
+  <text x="24" y="68" class="t typed"><tspan class="ok">$</tspan> batonai --with-tester "Add Face ID unlock to the settings screen"</text>
+  <text x="24" y="98" class="t line d1"><tspan class="b">run:</tspan> Add Face ID unlock to the settings screen</text>
+  <text x="24" y="120" class="t dim line d2">planner[codex] → baseline[testrunner] → coder[claude] → tester[testrunner] → reviewer[codex]</text>
+  <text x="24" y="150" class="t line d3">  <tspan class="ok">✓ planner</tspan> → plan.md in 41s</text>
+  <text x="24" y="172" class="t line d4">  <tspan class="ok">✓ baseline</tspan> → test_baseline.md in 18s</text>
+  <text x="24" y="194" class="t line d5">  <tspan class="ok">✓ coder</tspan> → changes.md in 196s</text>
+  <text x="24" y="216" class="t line d6">  <tspan class="ok">✓ tester</tspan> → test_report.md in 19s</text>
+  <text x="24" y="238" class="t line d7">  <tspan class="ok">✓ reviewer</tspan> → review.md in 63s</text>
+  <text x="24" y="270" class="t dim line d8">totals: tokens 412,380/18,904 · measured cost $0.94*</text>
+  <text x="24" y="292" class="t line d9">tests: <tspan class="ok">✓ passing</tspan> before → <tspan class="ok">✓ passing</tspan> after</text>
+  <text x="24" y="314" class="t line d10">reviewer verdict: <tspan class="ok">APPROVE WITH NOTES</tspan></text>
+  <text x="24" y="336" class="t line d11"><tspan class="ok">run succeeded</tspan> · artifacts: .ai/runs/2026-12-01_0942_ab12/artifacts</text>
+  <text x="24" y="368" class="t line d11"><tspan class="ok">$</tspan> <tspan class="cursor">▌</tspan></text>
+  <text x="876" y="390" text-anchor="end" class="t dim" style="font-size:11px">illustration · real output format · * API-equivalent, not a bill on subscription plans</text>
+</svg>
