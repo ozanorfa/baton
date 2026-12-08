@@ -61,9 +61,14 @@ jobs:
       # GitHub release (with the wheel + sdist attached) before the PyPI
       # trusted publisher exists. Flip it on once:
       #   gh variable set PYPI_PUBLISH --body true
+      # skip-existing: a re-run after PyPI already took this version's files
+      # (e.g. the GitHub release step below failed) moves on to that step
+      # instead of failing on PyPI's "File already exists".
       - name: Publish to PyPI
         if: vars.PYPI_PUBLISH == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
       - name: GitHub release with the built files
         env:
           GH_TOKEN: ${{ github.token }}
