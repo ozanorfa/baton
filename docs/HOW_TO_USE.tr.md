@@ -38,7 +38,7 @@ Zorunlu iki satırda `✓ healthy` yazmalı; biri yazmıyorsa devam etmeden önc
 uv tool install batonai      # veya: pipx install batonai
 ```
 
-(Belirli bir sürüm için: `uv tool install batonai==0.3.0`. Henüz yayınlanmamış en yeni kod için: `uv tool install git+https://github.com/ozanorfa/baton`.)
+(Belirli bir sürüm için: `uv tool install batonai==0.3.1`. Henüz yayınlanmamış en yeni kod için: `uv tool install git+https://github.com/ozanorfa/baton`.)
 
 Bu, `batonai` komutunu **her klasörden** çalıştırabileceğin şekilde kurar. Önce [uv](https://docs.astral.sh/uv/) ya da [pipx](https://pipx.pypa.io/) gerekir — ikisi de Python araçlarını kendi yalıtılmış ortamlarına kurar, sistem Python'una dokunmaz. Sonrası için: güncellemek `uv tool upgrade batonai`, kaldırmak `uv tool uninstall batonai`.
 

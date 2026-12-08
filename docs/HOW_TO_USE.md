@@ -38,7 +38,7 @@ The two required rows must say `✓ healthy`; if one doesn't, fix that provider'
 uv tool install batonai      # or: pipx install batonai
 ```
 
-(A specific version: `uv tool install batonai==0.3.0`. The newest unreleased code: `uv tool install git+https://github.com/ozanorfa/baton`.)
+(A specific version: `uv tool install batonai==0.3.1`. The newest unreleased code: `uv tool install git+https://github.com/ozanorfa/baton`.)
 
 This installs `batonai` as a command you can run from **any folder**. You need [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/) first — both install Python tools in their own isolated environments, so nothing touches your system Python. Later: `uv tool upgrade batonai` to update, `uv tool uninstall batonai` to remove.
 

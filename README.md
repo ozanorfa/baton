@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="96" alt="batonai logo">
+<img src="https://raw.githubusercontent.com/ozanorfa/baton/main/docs/assets/logo.svg" width="96" alt="batonai logo">
 
 # batonai
 
@@ -10,19 +10,19 @@ A local-first CLI that hands your request from model to model — **Codex plans,
 
 [![CI](https://github.com/ozanorfa/baton/actions/workflows/ci.yml/badge.svg)](https://github.com/ozanorfa/baton/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/batonai?color=6366f1)](https://pypi.org/project/batonai/)
-[![Python](https://img.shields.io/badge/python-3.12%2B-0ea5a4)](pyproject.toml)
-[![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-tested%20in%20CI-555)](.github/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.12%2B-0ea5a4)](https://github.com/ozanorfa/baton/blob/main/pyproject.toml)
+[![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-tested%20in%20CI-555)](https://github.com/ozanorfa/baton/blob/main/.github/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-555)](https://github.com/ozanorfa/baton/blob/main/LICENSE)
 
-[Quick start](#quick-start) · [Guard mode](#guard-mode-a-second-opinion-on-every-claude-code-turn) · [How it works](#how-it-works) · [Is it worth it?](#is-it-worth-it-measure-it) · [User guide](docs/HOW_TO_USE.md) · [Türkçe](docs/HOW_TO_USE.tr.md)
+[Quick start](#quick-start) · [Guard mode](#guard-mode-a-second-opinion-on-every-claude-code-turn) · [How it works](#how-it-works) · [Is it worth it?](#is-it-worth-it-measure-it) · [User guide](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.md) · [Türkçe](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.tr.md)
 
-<img src="docs/assets/demo.svg" width="860" alt="A batonai run: planner on Codex, tests before, coder on Claude Code, tests after, reviewer on Codex — verdict APPROVE WITH NOTES">
+<img src="https://raw.githubusercontent.com/ozanorfa/baton/main/docs/assets/demo.svg" width="860" alt="A batonai run: planner on Codex, tests before, coder on Claude Code, tests after, reviewer on Codex — verdict APPROVE WITH NOTES">
 
 </div>
 
 ## Why
 
-A model reviewing its own code shares its own blind spots. A **different** model, reading the actual diff against the plan, catches what the first one missed — in one of this project's early real runs, Codex caught a genuine bug in the code Claude had just written ([ADR-015](docs/DECISIONS.md)).
+A model reviewing its own code shares its own blind spots. A **different** model, reading the actual diff against the plan, catches what the first one missed — in one of this project's early real runs, Codex caught a genuine bug in the code Claude had just written ([ADR-015](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md)).
 
 batonai makes that the default, without turning your workflow into an agent framework:
 
@@ -97,7 +97,7 @@ Each stage hands the next one an **artifact** (a plan, a change summary, the rea
 | **Integrate** | `batonai mcp` — call baton from Claude Code or Codex as MCP tools: `claude mcp add baton -- batonai mcp` |
 | **Setup** | `batonai init` · `batonai setup` (which AI does which job, which model) · `batonai doctor` · `batonai config show` |
 
-Full reference: [the user guide](docs/HOW_TO_USE.md) ([Türkçe](docs/HOW_TO_USE.tr.md)).
+Full reference: [the user guide](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.md) ([Türkçe](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.tr.md)).
 
 ## Is it worth it? Measure it
 
@@ -107,7 +107,7 @@ The premise — two models in a pipeline beat one model in one session — is a 
 batonai eval run --setup "npm ci" --review-single "add a dark-mode toggle that persists"
 ```
 
-Your last commit is cloned twice (your working tree is never touched). One clone gets a single Claude session, the other the baton pipeline; your tests run in both; you judge the two diffs as **X** and **Y** without knowing which is which. `--review-single` also asks the Reviewer about the single session's diff — *would a second model have caught something it shipped?* The protocol and the results so far live in [docs/EVALUATION.md](docs/EVALUATION.md). **Honest status: no results recorded yet** — if you run it, an issue with your `batonai eval list` output is the most useful contribution there is.
+Your last commit is cloned twice (your working tree is never touched). One clone gets a single Claude session, the other the baton pipeline; your tests run in both; you judge the two diffs as **X** and **Y** without knowing which is which. `--review-single` also asks the Reviewer about the single session's diff — *would a second model have caught something it shipped?* The protocol and the results so far live in [docs/EVALUATION.md](https://github.com/ozanorfa/baton/blob/main/docs/EVALUATION.md). **Honest status: no results recorded yet** — if you run it, an issue with your `batonai eval list` output is the most useful contribution there is.
 
 ## What the cost number means
 
@@ -115,27 +115,27 @@ The `$` after a run is the provider-reported **API-equivalent** value. On subscr
 
 ## ⚠ Trust model
 
-The Coder stage **edits your repository unattended** (scoped to the project directory). The safety net: start from a clean git tree (you are warned otherwise), every change is diffable, the Reviewer reads the actual diff, and **no pipeline stage ever runs `git commit`, `git push` or anything touching a remote** — for any role, with any flag. The one command that runs git is `batonai publish --commit/--push`, which you type yourself and confirm. With `providers: {claude: {allow_commands: true}}` the Coder may run your tests, while git history and remote commands stay mechanically blocked. Details: [ADR-007](docs/DECISIONS.md), [ADR-014](docs/DECISIONS.md), [ADR-034](docs/DECISIONS.md).
+The Coder stage **edits your repository unattended** (scoped to the project directory). The safety net: start from a clean git tree (you are warned otherwise), every change is diffable, the Reviewer reads the actual diff, and **no pipeline stage ever runs `git commit`, `git push` or anything touching a remote** — for any role, with any flag. The one command that runs git is `batonai publish --commit/--push`, which you type yourself and confirm. With `providers: {claude: {allow_commands: true}}` the Coder may run your tests, while git history and remote commands stay mechanically blocked. Details: [ADR-007](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md), [ADR-014](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md), [ADR-034](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md).
 
 ## Status
 
-**v0.3.0** (2026-12-01; on [PyPI](https://pypi.org/project/batonai/), and every [release](https://github.com/ozanorfa/baton/releases) carries the wheel with a build attestation) — see [CHANGELOG.md](CHANGELOG.md). Verified live on macOS with the real CLIs (a real Flutter app end to end); the 440+ test suite needs no AI access and runs on macOS, Linux and Windows in CI. Every 0.3 feature was exercised live on 2026-12-01 with the real CLIs — the guard (headless and in an interactive Claude Code session), test-first runs with a paused and edited plan, the quota fallback, the findings ledger through a full open → fixed cycle, `eval`, and both MCP tools from Claude Code. In the first guard run, Codex caught a real input-validation bug in the function Claude had just written, and Claude fixed it before stopping. The suite also passes in a Linux container. Not yet verified: a live run with the real CLIs on Linux or Windows. Every design choice is written down in [47 ADRs](docs/DECISIONS.md).
+**v0.3.1** (2026-12-08; on [PyPI](https://pypi.org/project/batonai/), and every [release](https://github.com/ozanorfa/baton/releases) carries the wheel with a build attestation) — see [CHANGELOG.md](https://github.com/ozanorfa/baton/blob/main/CHANGELOG.md). Verified live on macOS with the real CLIs (a real Flutter app end to end); the 440+ test suite needs no AI access and runs on macOS, Linux and Windows in CI. Every 0.3 feature was exercised live on 2026-12-01 with the real CLIs — the guard (headless and in an interactive Claude Code session), test-first runs with a paused and edited plan, the quota fallback, the findings ledger through a full open → fixed cycle, `eval`, and both MCP tools from Claude Code. In the first guard run, Codex caught a real input-validation bug in the function Claude had just written, and Claude fixed it before stopping. The suite also passes in a Linux container. Not yet verified: a live run with the real CLIs on Linux or Windows. Every design choice is written down in [47 ADRs](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md).
 
 ## Documentation
 
 | Doc | What's in it |
 |---|---|
-| [HOW_TO_USE.md](docs/HOW_TO_USE.md) · [HOW_TO_USE.tr.md](docs/HOW_TO_USE.tr.md) | **Start here** — the plain-language user guide |
-| [EVALUATION.md](docs/EVALUATION.md) | Does the pipeline beat a single session? The protocol, and results as they come |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, adapter contract, context system, verified CLI behaviour |
-| [DECISIONS.md](docs/DECISIONS.md) | Why everything is the way it is |
-| [MANUAL_TESTING.md](docs/MANUAL_TESTING.md) | Every feature, hands-on, with token-cost notes |
-| [CHANGELOG.md](CHANGELOG.md) · [WORKLOG.md](docs/WORKLOG.md) | Releases · session-by-session history |
-| [PROJECT_STRUCTURE.md](docs/PROJECT_STRUCTURE.md) · [IDEAS.md](docs/IDEAS.md) | Repo layout · evaluated ideas |
+| [HOW_TO_USE.md](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.md) · [HOW_TO_USE.tr.md](https://github.com/ozanorfa/baton/blob/main/docs/HOW_TO_USE.tr.md) | **Start here** — the plain-language user guide |
+| [EVALUATION.md](https://github.com/ozanorfa/baton/blob/main/docs/EVALUATION.md) | Does the pipeline beat a single session? The protocol, and results as they come |
+| [ARCHITECTURE.md](https://github.com/ozanorfa/baton/blob/main/docs/ARCHITECTURE.md) | Layers, adapter contract, context system, verified CLI behaviour |
+| [DECISIONS.md](https://github.com/ozanorfa/baton/blob/main/docs/DECISIONS.md) | Why everything is the way it is |
+| [MANUAL_TESTING.md](https://github.com/ozanorfa/baton/blob/main/docs/MANUAL_TESTING.md) | Every feature, hands-on, with token-cost notes |
+| [CHANGELOG.md](https://github.com/ozanorfa/baton/blob/main/CHANGELOG.md) · [WORKLOG.md](https://github.com/ozanorfa/baton/blob/main/docs/WORKLOG.md) | Releases · session-by-session history |
+| [PROJECT_STRUCTURE.md](https://github.com/ozanorfa/baton/blob/main/docs/PROJECT_STRUCTURE.md) · [IDEAS.md](https://github.com/ozanorfa/baton/blob/main/docs/IDEAS.md) | Repo layout · evaluated ideas |
 
 ## Contributing
 
-Pull requests against a protected `main` (green CI on all three platforms required) — see [CONTRIBUTING.md](CONTRIBUTING.md). Third-party providers plug in through the `ai_orchestrator.providers` entry-point group.
+Pull requests against a protected `main` (green CI on all three platforms required) — see [CONTRIBUTING.md](https://github.com/ozanorfa/baton/blob/main/CONTRIBUTING.md). Third-party providers plug in through the `ai_orchestrator.providers` entry-point group.
 
 ```bash
 git clone https://github.com/ozanorfa/baton && cd baton

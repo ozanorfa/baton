@@ -8,11 +8,24 @@ history in [docs/WORKLOG.md](docs/WORKLOG.md).
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-08
+
+The PyPI project page catches up with the repository: it installs from PyPI,
+and its images and links work. No code changes.
+
 ### Changed
 - **batonai is on PyPI** (from 0.3.0): `uv tool install batonai` or
   `pipx install batonai`. README and both guides install from PyPI again.
-- The release workflow updates an existing GitHub release instead of failing,
-  so a tag can be re-published (e.g. to PyPI) by re-running it.
+- The release workflow can be re-run for a tag at any point: it updates an
+  existing GitHub release instead of failing, and skips files PyPI already has
+  instead of stopping on "File already exists".
+- PyPI classifiers and keywords describe what batonai is — code generation and
+  code review, not a build tool.
+
+### Fixed
+- On PyPI, the README's logo and demo image did not load and its 25 links led
+  nowhere: PyPI renders the README without the repository's files. They now
+  point at GitHub, and a test keeps relative links out of the README.
 
 ## [0.3.0] — 2026-12-01
 
@@ -180,7 +193,8 @@ First public release. Everything below was built between 2026-07-11 and
 - Requires the provider CLIs (`claude`, `codex`, optionally `agy`,
   `opencode`) to be installed and authenticated separately.
 
-[Unreleased]: https://github.com/ozanorfa/baton/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ozanorfa/baton/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/ozanorfa/baton/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ozanorfa/baton/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ozanorfa/baton/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ozanorfa/baton/releases/tag/v0.1.0
